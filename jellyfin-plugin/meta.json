@@ -1,0 +1,10 @@
+{
+  "guid": "6f1d6b6e-3a5c-4a39-9d7e-2b8a0c1f4e91",
+  "name": "External Catalog",
+  "description": "Browse and stream a catalog exposed by a configurable external REST API.",
+  "overview": "Generic channel plugin: configurable hosts (with failover), endpoint paths and JSON mapping.",
+  "owner": "federicogualdi",
+  "category": "General",
+  "targetAbi": "12.4.0.0",
+  "version": "1.0.12.0"
+}

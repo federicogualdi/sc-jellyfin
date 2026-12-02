@@ -1,0 +1,158 @@
+using System.Text.Json;
+using Jellyfin.Plugin.ExternalCatalog.Api.Dto;
+using Jellyfin.Plugin.ExternalCatalog.Configuration;
+using Jellyfin.Plugin.ExternalCatalog.Mapping;
+using Jellyfin.Plugin.ExternalCatalog.Networking;
+using MediaBrowser.Controller.Channels;
+using MediaBrowser.Model.MediaInfo;
+using Xunit;
+
+namespace Jellyfin.Plugin.ExternalCatalog.Tests;
+
+public class JsonPathReaderTests
+{
+    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
+
+    [Fact]
+    public void Reads_nested_and_indexed_paths()
+    {
+        var root = Parse("""{"data":{"items":[{"n":"a"},{"n":"b"}]}}""");
+        Assert.Equal("b", JsonPathReader.GetString(root, "data.items[1].n"));
+        Assert.Equal("b", JsonPathReader.GetString(root, "$.data.items[1].n"));
+    }
+
+    [Fact]
+    public void Uses_fallback_alternatives()
+    {
+        var root = Parse("""{"image":"x.png"}""");
+        Assert.Equal("x.png", JsonPathReader.GetString(root, "poster|image"));
+    }
+
+    [Theory]
+    [InlineData("""{"y":"2021-05-01"}""", 2021)]
+    [InlineData("""{"y":1999}""", 1999)]
+    [InlineData("""{"y":"n/a"}""", null)]
+    public void Extracts_year(string json, int? expected) =>
+        Assert.Equal(expected, JsonPathReader.GetYear(Parse(json), "y"));
+
+    [Fact]
+    public void Missing_path_returns_null() =>
+        Assert.Null(JsonPathReader.GetString(Parse("{}"), "a.b"));
+}
+
+public class ParserAndMapperTests
+{
+    private static readonly ItemMapping Mapping = new()
+    {
+        ItemsPath = "results", IdPath = "id", TitlePath = "name", ImagePath = "img", TypePath = "kind",
+        FolderTypeValues = "series", AudioTypeValues = "song"
+    };
+
+    [Fact]
+    public void Parses_items_and_classifies_kinds()
+    {
+        var root = JsonDocument.Parse("""{"results":[{"id":1,"name":"A","kind":"movie"},{"id":2,"name":"B","kind":"series"},{"id":3,"name":"C","kind":"song"},{"name":"no id"}]}""").RootElement;
+        var page = ExternalResponseParser.ParseItems(root, Mapping);
+        Assert.Equal(new[] { ExternalItemKind.Video, ExternalItemKind.Folder, ExternalItemKind.Audio }, page.Items.Select(i => i.Kind));
+    }
+
+    [Fact]
+    public void Maps_item_to_channel_item_with_absolute_image()
+    {
+        var item = new ExternalItem("7", "T", "o", "/p.jpg", 2020, ExternalItemKind.Video);
+        var info = ExternalItemMapper.ToChannelItem(item, "https://h.tld/", isCategory: false);
+        Assert.Equal("m:7", info.Id);
+        Assert.Equal(ChannelItemType.Media, info.Type);
+        Assert.Equal("https://h.tld/p.jpg", info.ImageUrl);
+    }
+
+    [Fact]
+    public void Category_ids_are_prefixed_and_round_trip()
+    {
+        var item = new ExternalItem("5", "Cat", null, null, null, ExternalItemKind.Folder);
+        var info = ExternalItemMapper.ToChannelItem(item, "https://h.tld", isCategory: true);
+        Assert.Equal(("c:", "5"), ExternalItemMapper.ParseId(info.Id));
+    }
+
+    [Fact]
+    public void Maps_streams_to_remote_http_sources_with_headers()
+    {
+        var streams = new[] { new ExternalStream("/v/master.m3u8", "HD", null) };
+        var sources = MediaSourceMapper.ToMediaSources("m:1", streams, "https://h.tld",
+            new[] { new HeaderEntry { Name = "Referer", Value = "https://h.tld/" } });
+        var s = Assert.Single(sources);
+        Assert.True(s.IsRemote);
+        Assert.Equal(MediaProtocol.Http, s.Protocol);
+        Assert.Equal("https://h.tld/v/master.m3u8", s.Path);
+        Assert.Equal("m3u8", s.Container);
+        Assert.Equal("https://h.tld/", s.RequiredHttpHeaders["Referer"]);
+    }
+
+    [Fact]
+    public void Stream_duration_becomes_runtime_ticks()
+    {
+        var streams = new[] { new ExternalStream("/v/master.m3u8", "HD", "m3u8", 6410.5) };
+        var s = Assert.Single(MediaSourceMapper.ToMediaSources("m:1", streams, "https://h.tld", Array.Empty<HeaderEntry>()));
+        Assert.Equal(64_105_000_000L, s.RunTimeTicks);
+    }
+
+    [Fact]
+    public void Missing_or_zero_duration_leaves_runtime_unset()
+    {
+        var streams = new[] { new ExternalStream("/a.m3u8", null, null), new ExternalStream("/b.m3u8", null, null, 0) };
+        var sources = MediaSourceMapper.ToMediaSources("m:1", streams, "https://h.tld", Array.Empty<HeaderEntry>());
+        Assert.All(sources, x => Assert.Null(x.RunTimeTicks));
+    }
+
+    [Fact]
+    public void Parser_reads_duration_from_json()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("{\"url\":\"https://h/x\",\"container\":\"m3u8\",\"duration\":8175.7}");
+        var stream = Assert.Single(ExternalResponseParser.ParseStreams(doc.RootElement, new StreamMapping()));
+        Assert.Equal("m3u8", stream.Container);
+        Assert.Equal(8175.7, stream.DurationSeconds);
+    }
+
+    [Fact]
+    public void Episodes_and_seasons_carry_series_metadata()
+    {
+        var json = System.Text.Json.JsonDocument.Parse(
+            "{\"items\":[{\"id\":\"s:s1\",\"title\":\"Stagione 1\",\"type\":\"season\",\"index\":1,\"series_title\":\"Show\"},"
+            + "{\"id\":\"s:s1e2\",\"title\":\"Due\",\"type\":\"episode\",\"index\":2,\"parent_index\":1,\"series_title\":\"Show\"}]}");
+        var page = ExternalResponseParser.ParseItems(json.RootElement, new Jellyfin.Plugin.ExternalCatalog.Configuration.ItemMapping());
+        var season = ExternalItemMapper.ToChannelItem(page.Items[0], "https://h.tld", false);
+        var episode = ExternalItemMapper.ToChannelItem(page.Items[1], "https://h.tld", false);
+        Assert.Equal(MediaBrowser.Model.Channels.ChannelFolderType.Season, season.FolderType);
+        Assert.Equal(1, season.IndexNumber);
+        Assert.Equal(MediaBrowser.Model.Channels.ChannelMediaContentType.Episode, episode.ContentType);
+        Assert.Equal((2, 1, "Show"), (episode.IndexNumber, episode.ParentIndexNumber, episode.SeriesName));
+    }
+
+    [Fact]
+    public void Source_ids_are_stable_parseable_guids()
+    {
+        var streams = new[] { new ExternalStream("/a.m3u8", null, null), new ExternalStream("/b.m3u8", null, null) };
+        var first = MediaSourceMapper.ToMediaSources("m:sc-1-x", streams, "https://h.tld", Array.Empty<HeaderEntry>());
+        var again = MediaSourceMapper.ToMediaSources("m:sc-1-x", streams, "https://h.tld", Array.Empty<HeaderEntry>());
+        Assert.All(first, s => Assert.True(Guid.TryParse(s.Id, out _)));
+        Assert.Equal(first.Select(s => s.Id), again.Select(s => s.Id));
+        Assert.NotEqual(first[0].Id, first[1].Id);
+    }
+
+    [Fact]
+    public void Url_template_escapes_tokens() =>
+        Assert.Equal("/s?q=a%20b&p=2", UrlHelper.ApplyTemplate("/s?q={query}&p={page}",
+            new Dictionary<string, string> { ["query"] = "a b", ["page"] = "2" }));
+}
+
+public class ResolverResponseParserTests
+{
+    [Fact]
+    public void Parses_plain_text_lines() =>
+        Assert.Equal(new[] { "https://a.tld", "https://b.tld" },
+            ResolverResponseParser.Parse("https://a.tld/\nhttps://b.tld\nnot-a-url", null));
+
+    [Fact]
+    public void Parses_json_array_by_path() =>
+        Assert.Equal(new[] { "https://a.tld" }, ResolverResponseParser.Parse("""{"d":["https://a.tld"]}""", "d"));
+}

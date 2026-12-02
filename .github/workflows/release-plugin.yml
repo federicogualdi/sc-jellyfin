@@ -1,0 +1,38 @@
+# Tag `plugin-v<major.minor.patch.build>` (must match jellyfin-plugin/meta.json "version").
+name: Release plugin
+on:
+  push:
+    tags: ["plugin-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Check tag matches meta.json
+        run: |
+          V="${GITHUB_REF_NAME#plugin-v}"
+          M=$(python3 -c "import json;print(json.load(open('jellyfin-plugin/meta.json'))['version'])")
+          [ "$V" = "$M" ] || { echo "tag $V != meta.json $M"; exit 1; }
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+      - name: Build zip
+        run: |
+          dotnet publish jellyfin-plugin/src/Jellyfin.Plugin.ExternalCatalog -c Release -o out
+          cp jellyfin-plugin/meta.json out/
+          cd out && zip ../ExternalCatalog_${VERSION}.zip Jellyfin.Plugin.ExternalCatalog.dll Jellyfin.Plugin.ExternalCatalog.deps.json meta.json
+      - uses: softprops/action-gh-release@v2
+        with: { files: "ExternalCatalog_*.zip" }
+      - name: Update Jellyfin manifest on main
+        run: |
+          python3 .github/scripts/update_manifest.py "ExternalCatalog_${VERSION}.zip" "${{ github.repository }}" "$VERSION"
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add manifest.json
+          git commit -m "Update Jellyfin manifest for $VERSION"
+          git push origin HEAD:main

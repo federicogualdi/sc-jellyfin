@@ -1,0 +1,42 @@
+name: "Catalog service"
+version: "1.0.10"
+slug: catalog-service
+url: "https://github.com/federicogualdi/sc-jellyfin"
+image: "ghcr.io/federicogualdi/{arch}-catalog-service"
+description: "HTTP/JSON bridge for the Jellyfin External Catalog plugin"
+arch: [aarch64, amd64]
+init: false
+startup: services
+boot: auto
+ports:
+  8100/tcp: 8100
+options:
+  provider: demo
+  domain: ""
+  vixsrc_domain: ""
+  fallback_domains: []
+  vixsrc_fallback_domains: []
+  telegram_channel: "Streaming_community_sito"
+  telegram_poll_minutes: 10
+  domain_health_path: "/"
+  api_key: ""
+  page_size: 50
+  connect_timeout: 3
+  read_timeout: 15
+  retries: 1
+  log_level: info
+schema:
+  provider: str
+  domain: str?
+  vixsrc_domain: str?
+  fallback_domains: ["str?"]
+  vixsrc_fallback_domains: ["str?"]
+  telegram_channel: str?
+  telegram_poll_minutes: int(1,1440)?
+  domain_health_path: str?
+  api_key: password?
+  page_size: int(1,200)
+  connect_timeout: float(1,30)
+  read_timeout: float(1,120)
+  retries: int(0,5)
+  log_level: list(debug|info|warning|error)

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>External Catalog</title>
+</head>
+<body>
+<div id="ExternalCatalogConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <h1>External Catalog</h1>
+            <p>Configure hosts, endpoint paths and JSON field mapping of your catalog API. Restart Jellyfin after changing the channel name.</p>
+            <form id="ExternalCatalogForm"></form>
+            <div style="margin-top:1.5em">
+                <button is="emby-button" type="button" id="ecSave" class="raised button-submit block"><span>Save</span></button>
+                <button is="emby-button" type="button" id="ecHost" class="raised block"><span>Test host (saved config)</span></button>
+                <button is="emby-button" type="button" id="ecSearch" class="raised block"><span>Test search (saved config)</span></button>
+                <pre id="ecOutput" style="white-space:pre-wrap;margin-top:1em"></pre>
+            </div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '6f1d6b6e-3a5c-4a39-9d7e-2b8a0c1f4e91';
+            // type: text | number | lines (one per line) | headers ("Name: value" per line)
+            var schema = [
+                ['Channel', [
+                    ['ChannelName', 'Channel name', 'text'],
+                    ['ChannelDescription', 'Description', 'text'],
+                    ['CacheVersion', 'Cache version (increase to flush the 3h channel cache)', 'number']]],
+                ['Playback', [
+                    ['OutroPercent', 'Estimated credits: final % of the runtime (0 = off)', 'number'],
+                    ['OutroMinSeconds', 'Estimated credits: minimum seconds', 'number']]],
+                ['Catalog sync (Scheduled tasks: "Sync catalog" / "Update catalog")', [
+                    ['SyncFullFolders', 'Folders walked by the full sync (titles, comma separated)', 'text'],
+                    ['SyncRecentFolders', 'Folders refreshed by the periodic update (titles, comma separated)', 'text'],
+                    ['SyncMaxFolderItems', 'Full sync: max items per folder', 'number'],
+                    ['SyncRecentItems', 'Periodic update: max items per folder', 'number'],
+                    ['SyncDelayMs', 'Pause between requests (ms)', 'number']]],
+                ['Hosts', [
+                    ['BaseUrls', 'Base URLs (one per line, ordered by priority)', 'lines'],
+                    ['ResolverEndpoint', 'Resolver endpoint (optional; returns current domain(s))', 'text'],
+                    ['ResolverJsonPath', 'Resolver JSON path (if response is JSON, e.g. "domains")', 'text'],
+                    ['HealthCheckPath', 'Health check path (alive = status <500 and not 404)', 'text'],
+                    ['HostCacheMinutes', 'Host cache (minutes)', 'number'],
+                    ['HostQuarantineSeconds', 'Failed host quarantine (seconds)', 'number'],
+                    ['RequestTimeoutSeconds', 'Request timeout (seconds)', 'number']]],
+                ['Headers', [
+                    ['UserAgent', 'User-Agent', 'text'],
+                    ['RequestHeaders', 'API request headers ("Name: value" per line)', 'headers'],
+                    ['StreamHeaders', 'Player stream headers ("Name: value" per line)', 'headers']]],
+                ['Endpoints  -  tokens: {id} {query} {page} {offset} {limit}', [
+                    ['Endpoints.CategoriesPath', 'Categories path (empty = show root items directly)', 'text'],
+                    ['Endpoints.CategoryItemsPath', 'Category items path', 'text'],
+                    ['Endpoints.RootItemsPath', 'Root items path (used if no categories)', 'text'],
+                    ['Endpoints.FolderChildrenPath', 'Folder children path (seasons/episodes)', 'text'],
+                    ['Endpoints.SearchPath', 'Search path', 'text'],
+                    ['Endpoints.StreamPath', 'Stream resolution path (called at play time)', 'text'],
+                    ['Endpoints.PageSize', 'Page size', 'number'],
+                    ['Endpoints.MaxItemsPerFolder', 'Max items loaded when opening a folder', 'number']]],
+                ['Category mapping (JSON paths, "a.b[0].c", "x|y" = fallback)', mapFields('CategoryMapping')],
+                ['Item mapping (list / search / folder children)', mapFields('ItemMapping')],
+                ['Stream mapping', [
+                    ['StreamMapping.StreamsPath', 'Streams array path (empty = response is one stream)', 'text'],
+                    ['StreamMapping.UrlPath', 'URL path', 'text'],
+                    ['StreamMapping.NamePath', 'Name/quality path', 'text'],
+                    ['StreamMapping.ContainerPath', 'Container path (optional; guessed from URL)', 'text']]]
+            ];
+
+            function mapFields(p) {
+                return [
+                    [p + '.ItemsPath', 'Items array path (empty = root is the array)', 'text'],
+                    [p + '.IdPath', 'Id path', 'text'],
+                    [p + '.TitlePath', 'Title path', 'text'],
+                    [p + '.OverviewPath', 'Overview path', 'text'],
+                    [p + '.ImagePath', 'Image path', 'text'],
+                    [p + '.YearPath', 'Year/date path', 'text'],
+                    [p + '.TypePath', 'Type path', 'text'],
+                    [p + '.FolderTypeValues', 'Type values meaning folder (comma separated)', 'text'],
+                    [p + '.AudioTypeValues', 'Type values meaning audio (comma separated)', 'text'],
+                    [p + '.TotalPath', 'Total count path (optional)', 'text']];
+            }
+
+            function get(obj, path) { return path.split('.').reduce(function (o, k) { return o == null ? o : o[k]; }, obj); }
+            function set(obj, path, v) {
+                var keys = path.split('.'), last = keys.pop();
+                var t = keys.reduce(function (o, k) { o[k] = o[k] || {}; return o[k]; }, obj);
+                t[last] = v;
+            }
+            function el(path) { return document.querySelector('[data-cfg="' + path + '"]'); }
+
+            function render() {
+                var html = '';
+                schema.forEach(function (sec) {
+                    html += '<fieldset class="verticalSection"><legend><h3>' + sec[0] + '</h3></legend>';
+                    sec[1].forEach(function (f) {
+                        html += '<div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="' + f[0] + '">' + f[1] + '</label>';
+                        html += (f[2] === 'lines' || f[2] === 'headers')
+                            ? '<textarea id="' + f[0] + '" data-cfg="' + f[0] + '" data-type="' + f[2] + '" rows="3" style="width:100%"></textarea>'
+                            : '<input id="' + f[0] + '" data-cfg="' + f[0] + '" data-type="' + f[2] + '" type="' + (f[2] === 'number' ? 'number' : 'text') + '" style="width:100%" />';
+                        html += '</div>';
+                    });
+                    html += '</fieldset>';
+                });
+                document.getElementById('ExternalCatalogForm').innerHTML = html;
+            }
+
+            function load(cfg) {
+                schema.forEach(function (sec) { sec[1].forEach(function (f) {
+                    var v = get(cfg, f[0]), e = el(f[0]);
+                    if (f[2] === 'lines') { e.value = (v || []).join('\n'); }
+                    else if (f[2] === 'headers') { e.value = (v || []).map(function (h) { return h.Name + ': ' + h.Value; }).join('\n'); }
+                    else { e.value = v == null ? '' : v; }
+                }); });
+            }
+
+            function collect(cfg) {
+                schema.forEach(function (sec) { sec[1].forEach(function (f) {
+                    var e = el(f[0]), v = e.value;
+                    if (f[2] === 'lines') { v = v.split('\n').map(function (s) { return s.trim(); }).filter(Boolean); }
+                    else if (f[2] === 'headers') {
+                        v = v.split('\n').map(function (s) { return s.trim(); }).filter(Boolean).map(function (line) {
+                            var i = line.indexOf(':');
+                            return i < 0 ? { Name: line, Value: '' } : { Name: line.slice(0, i).trim(), Value: line.slice(i + 1).trim() };
+                        });
+                    }
+                    else if (f[2] === 'number') { v = parseInt(v, 10) || 0; }
+                    set(cfg, f[0], v);
+                }); });
+                return cfg;
+            }
+
+            function out(text) { document.getElementById('ecOutput').textContent = text; }
+
+            function call(path) {
+                return ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl(path), dataType: 'json' });
+            }
+
+            var page = document.querySelector('#ExternalCatalogConfigPage');
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                render();
+                ApiClient.getPluginConfiguration(pluginId).then(function (cfg) { load(cfg); Dashboard.hideLoadingMsg(); });
+            });
+
+            document.getElementById('ecSave').addEventListener('click', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (cfg) {
+                    return ApiClient.updatePluginConfiguration(pluginId, collect(cfg));
+                }).then(Dashboard.processPluginConfigurationUpdateResult);
+            });
+            document.getElementById('ecHost').addEventListener('click', function () {
+                out('Testing...');
+                call('ExternalCatalog/Host').then(function (r) { out('Active host: ' + r.host); }, function () { out('No reachable host (save first).'); });
+            });
+            document.getElementById('ecSearch').addEventListener('click', function () {
+                var q = prompt('Search term');
+                if (!q) { return; }
+                out('Searching...');
+                call('ExternalCatalog/Search?q=' + encodeURIComponent(q)).then(function (r) { out(JSON.stringify(r, null, 2)); }, function () { out('Search failed (check logs).'); });
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

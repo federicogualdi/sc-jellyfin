@@ -76,3 +76,23 @@ def test_genres_read_from_home_page_props():
             '&quot;type&quot;:&quot;movie&quot;,&quot;hidden&quot;:0},{&quot;id&quot;:9,&quot;name&quot;:&quot;X&quot;,&quot;hidden&quot;:1}]}}"></div>')
     api = _api({"https://sc.example/it": Resp(text=page)})
     assert [g["name"] for g in api.genres()] == ["Azione"]
+
+
+def test_playlist_info_reads_codecs_of_the_best_variant():
+    master = ('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="ita",CHANNELS="2"\n'
+              '#EXT-X-STREAM-INF:BANDWIDTH=1080000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=854x480\nlow\n'
+              '#EXT-X-STREAM-INF:BANDWIDTH=1800000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1280x720\nhigh\n')
+    media = "#EXTM3U\n#EXTINF:4.000,\ns0.ts\n#EXT-X-ENDLIST\n"
+    api = _api({"https://v.example/p": Resp(text=master), "https://v.example/low": Resp(text=media)})
+    info = api.playlist_info("https://v.example/p")
+    assert info["video_codec"] == "h264" and info["video_profile"] == "High" and info["video_level"] == 0x28
+    assert (info["audio_codec"], info["audio_channels"]) == ("aac", 2)
+    assert (info["width"], info["height"], info["bitrate"]) == (1280, 720, 1800000)
+    assert info["duration"] == 4.0
+
+
+def test_playlist_info_ignores_unknown_codecs():
+    master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5,CODECS="zzzz.1,yyy"\nv\n'
+    api = _api({"https://v.example/p": Resp(text=master), "https://v.example/v": Resp(text="#EXTM3U\n")})
+    info = api.playlist_info("https://v.example/p")
+    assert "video_codec" not in info and "audio_codec" not in info

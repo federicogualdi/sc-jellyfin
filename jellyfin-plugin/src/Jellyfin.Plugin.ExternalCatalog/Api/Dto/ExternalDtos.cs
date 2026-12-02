@@ -24,4 +24,16 @@ public sealed record ExternalItem(
 public sealed record ExternalPage(IReadOnlyList<ExternalItem> Items, long? TotalCount);
 
 /// <summary>A resolved playable stream.</summary>
-public sealed record ExternalStream(string Url, string? Name, string? Container, double? DurationSeconds = null);
+public sealed record ExternalStream(
+    string Url,
+    string? Name,
+    string? Container,
+    double? DurationSeconds = null,
+    string? VideoCodec = null,
+    string? VideoProfile = null,
+    int? VideoLevel = null,
+    string? AudioCodec = null,
+    int? AudioChannels = null,
+    int? Width = null,
+    int? Height = null,
+    int? Bitrate = null);

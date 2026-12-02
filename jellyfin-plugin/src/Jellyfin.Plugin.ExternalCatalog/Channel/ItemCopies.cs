@@ -30,12 +30,29 @@ public static class ItemCopies
         return byProvider.Concat(own).GroupBy(i => i.Id).Select(g => g.First()).ToList();
     }
 
+    /// <summary>
+    /// Fallback that does not rely on the provider-id index: every copy of a title has the same name and
+    /// channel, and carries the same catalog id.
+    /// </summary>
+    private static IReadOnlyList<BaseItem> FindByName(ILibraryManager library, BaseItem item, string real)
+    {
+        return library.GetItemList(new InternalItemsQuery { ChannelIds = new[] { item.ChannelId }, Name = item.Name, Recursive = true })
+            .Where(i => RealId(i) == real)
+            .ToList();
+    }
+
     /// <summary>All copies of the same title as <paramref name="item"/>, the item itself excluded.</summary>
     public static IReadOnlyList<BaseItem> Siblings(ILibraryManager library, BaseItem item)
     {
         var real = RealId(item);
-        return real is null
-            ? Array.Empty<BaseItem>()
-            : Find(library, real).Where(i => i.Id != item.Id).ToList();
+        if (real is null)
+        {
+            return Array.Empty<BaseItem>();
+        }
+
+        var copies = Find(library, real).Where(i => i.Id != item.Id).ToList();
+        return copies.Count > 0
+            ? copies
+            : FindByName(library, item, real).Where(i => i.Id != item.Id).ToList();
     }
 }

@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.ExternalCatalog.Channel;
 /// Thin Jellyfin channel: builds the request path from config, delegates HTTP to the client,
 /// parsing to <see cref="ExternalResponseParser"/> and conversion to the mappers.
 /// </summary>
-public class ExternalCatalogChannel : IChannel, IRequiresMediaInfoCallback, ISupportsLatestMedia
+public class ExternalCatalogChannel : IChannel, IRequiresMediaInfoCallback
 {
     private readonly IExternalCatalogClient _client;
     private readonly IPluginConfigProvider _config;
@@ -194,35 +194,6 @@ public class ExternalCatalogChannel : IChannel, IRequiresMediaInfoCallback, ISup
 
         var page = ExternalResponseParser.ParseItems(json.Root, mapping, forceFolder: isCategoryList);
         return (page.Items.Select(i => ExternalItemMapper.ToChannelItem(i, json.BaseUrl, isCategoryList, context)).ToList(), page.TotalCount);
-    }
-
-    /// <summary>
-    /// Feeds the "latest from channels" row of the home screen with the lists named in the plugin settings
-    /// (default: today's top 10 of movies and series). These copies get their own context, so they never
-    /// take titles away from the folders they also appear in.
-    /// </summary>
-    public async Task<IEnumerable<ChannelItemInfo>> GetLatestMedia(ChannelLatestMediaSearch request, CancellationToken cancellationToken)
-    {
-        var cfg = _config.Current;
-        var result = new List<ChannelItemInfo>();
-        foreach (var folder in cfg.HomeFolders.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            try
-            {
-                var tokens = new Dictionary<string, string>(UrlHelper.PagingTokens(0, cfg.Endpoints.PageSize)) { ["id"] = folder };
-                var page = await FetchPageAsync(cfg.Endpoints.FolderChildrenPath, tokens, cfg.ItemMapping, false, "home", cancellationToken).ConfigureAwait(false);
-                if (page is not null)
-                {
-                    result.AddRange(page.Value.Items);
-                }
-            }
-            catch (HttpRequestException ex)
-            {
-                _logger.LogWarning(ex, "Home folder {Folder} unavailable", folder);
-            }
-        }
-
-        return result;
     }
 
     /// <summary>Called at play time so expiring tokens/links are always fresh.</summary>

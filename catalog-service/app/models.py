@@ -36,6 +36,15 @@ class StreamInfo(BaseModel):
     quality: str = "default"
     container: Optional[str] = None
     duration: Optional[float] = None  # seconds; lets Jellyfin show a real seek bar and keep resume positions
+    # What the playlist itself declares about the best variant. With it Jellyfin can remux instead of re-encoding.
+    video_codec: Optional[str] = None  # h264, hevc, av1...
+    video_profile: Optional[str] = None
+    video_level: Optional[int] = None
+    audio_codec: Optional[str] = None  # aac, ac3...
+    audio_channels: Optional[int] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    bitrate: Optional[int] = None  # bits per second
 
 
 class ErrorBody(BaseModel):

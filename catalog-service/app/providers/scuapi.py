@@ -344,12 +344,15 @@ class ScuapiProvider(Provider):
         ext = stream_url.lower().split("?", 1)[0].rsplit(".", 1)[-1]
         # Without a known length Jellyfin builds a growing "event" playlist: no real seek bar, no resume.
         try:
-            duration = await asyncio.to_thread(client.playlist_duration, stream_url)
+            info = await asyncio.to_thread(client.playlist_info, stream_url) or {}
         except Exception:
-            duration = None
+            info = {}
+        duration = info.get("duration")
         if duration:
             # The transcoded video ends a little before the declared runtime; without a margin Jellyfin
             # advertises a final segment that is never produced and the player loops on the last chunk.
             duration = max(duration - _DURATION_MARGIN, 1.0)
+        declared = {k: info[k] for k in ("video_codec", "video_profile", "video_level", "audio_codec",
+                                         "audio_channels", "width", "height", "bitrate") if k in info}
         return StreamInfo(url=stream_url, quality="auto", duration=duration,
-                          container=ext if ext in ("m3u8", "mpd") else "m3u8")
+                          container=ext if ext in ("m3u8", "mpd") else "m3u8", **declared)

@@ -1,6 +1,7 @@
 using Jellyfin.Plugin.ExternalCatalog.Api.Dto;
 using Jellyfin.Plugin.ExternalCatalog.Configuration;
 using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
 using System.Security.Cryptography;
 using System.Text;
@@ -31,7 +32,7 @@ public static class MediaSourceMapper
                 continue;
             }
 
-            result.Add(new MediaSourceInfo
+            var source = new MediaSourceInfo
             {
                 Id = StableSourceId(itemId, i),
                 Name = s.Name ?? $"Source {i + 1}",
@@ -46,10 +47,58 @@ public static class MediaSourceMapper
                 SupportsTranscoding = true,
                 Type = MediaSourceType.Default,
                 RequiredHttpHeaders = new Dictionary<string, string>(headers)
-            });
+            };
+            DeclareStreams(source, s);
+            result.Add(source);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Tells Jellyfin what the stream contains. Without it Jellyfin cannot know the codecs and plays safe by
+    /// re-encoding everything on the server; with them it can copy the streams. Only declared when the
+    /// catalog reported them for this very stream.
+    /// </summary>
+    private static void DeclareStreams(MediaSourceInfo source, ExternalStream s)
+    {
+        if (string.IsNullOrWhiteSpace(s.VideoCodec))
+        {
+            return;
+        }
+
+        var streams = new List<MediaStream>
+        {
+            new()
+            {
+                Index = 0,
+                Type = MediaStreamType.Video,
+                Codec = s.VideoCodec,
+                Profile = s.VideoProfile,
+                Level = s.VideoLevel,
+                Width = s.Width,
+                Height = s.Height,
+                BitRate = s.Bitrate,
+                IsDefault = true,
+                IsInterlaced = false
+            }
+        };
+
+        if (!string.IsNullOrWhiteSpace(s.AudioCodec))
+        {
+            streams.Add(new MediaStream
+            {
+                Index = 1,
+                Type = MediaStreamType.Audio,
+                Codec = s.AudioCodec,
+                Channels = s.AudioChannels ?? 2,
+                IsDefault = true
+            });
+        }
+
+        source.MediaStreams = streams;
+        source.Bitrate = s.Bitrate;
+        source.DefaultAudioStreamIndex = streams.Count > 1 ? 1 : null;
     }
 
     /// <summary>

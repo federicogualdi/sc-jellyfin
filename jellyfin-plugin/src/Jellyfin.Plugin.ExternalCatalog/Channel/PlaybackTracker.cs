@@ -132,10 +132,13 @@ public sealed class PlaybackTracker : IHostedService
         var source = _userData.GetUserData(user, item);
         if (source is not { Played: true })
         {
+            _logger.LogInformation("Stopped {Name}: not watched to the end, no copies updated", item.Name);
             return;
         }
 
-        foreach (var copy in ItemCopies.Siblings(_library, item))
+        var copies = ItemCopies.Siblings(_library, item);
+        _logger.LogInformation("Watched {Name}: {Count} other copies to mark as watched", item.Name, copies.Count);
+        foreach (var copy in copies)
         {
             var target = _userData.GetUserData(user, copy);
             if (target is null || target.Played)

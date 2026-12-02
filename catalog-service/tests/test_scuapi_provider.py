@@ -42,8 +42,9 @@ class FakeAPI:
         return [{"id": 4, "name": "Azione", "type": "movie"}, {"id": 13, "name": "Action & Adventure", "type": "tv"},
                 {"id": 12, "name": "Commedia", "type": "all"}]
 
-    def playlist_duration(self, url):
-        return 6410.5
+    def playlist_info(self, url):
+        return {"duration": 6410.5, "video_codec": "h264", "audio_codec": "aac", "width": 1280, "height": 720,
+                "bitrate": 1800000}
 
     def search(self, query):
         assert query == "matrix"

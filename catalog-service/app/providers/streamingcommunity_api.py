@@ -237,20 +237,35 @@ class API:
 
     def playlist_duration(self, master_url):
         """Total length in seconds of an HLS master playlist (sum of #EXTINF of its first variant), or None."""
+        return (self.playlist_info(master_url) or {}).get("duration")
+
+    def playlist_info(self, master_url):
+        """
+        Reads an HLS master playlist: length of its first variant plus what the best variant declares
+        (codecs, size, bitrate). Returns a dict (keys may be missing) or None when the playlist is unreadable.
+        """
         headers = {"user-agent": self.user_agent}
         try:
             master = self.session.get(master_url, headers=headers, timeout=REQ_TIMEOUT)
             if master.status_code != 200:
                 return None
             lines = master.text.splitlines()
-            variant = next((lines[i + 1] for i, l in enumerate(lines[:-1]) if l.startswith("#EXT-X-STREAM-INF")), None)
-            if not variant:
+            variants = [(_attributes(l), lines[i + 1].strip()) for i, l in enumerate(lines[:-1])
+                        if l.startswith("#EXT-X-STREAM-INF")]
+            if not variants:
                 return None
-            media = self.session.get(urljoin(master_url, variant.strip()), headers=headers, timeout=REQ_TIMEOUT)
-            if media.status_code != 200:
-                return None
-            total = sum(float(m) for m in re.findall(r"#EXTINF:([\d.]+)", media.text))
-            return total or None
+            info = dict(_describe(max(variants, key=lambda v: _int(v[0].get("BANDWIDTH")) or 0)[0]))
+            channels = next((_int(a.get("CHANNELS", "").split("/")[0]) for a in
+                             (_attributes(l) for l in lines if l.startswith("#EXT-X-MEDIA") and "TYPE=AUDIO" in l)
+                             if a.get("CHANNELS")), None)
+            if channels:
+                info["audio_channels"] = channels
+            media = self.session.get(urljoin(master_url, variants[0][1]), headers=headers, timeout=REQ_TIMEOUT)
+            if media.status_code == 200:
+                total = sum(float(m) for m in re.findall(r"#EXTINF:([\d.]+)", media.text))
+                if total:
+                    info["duration"] = total
+            return info
         except (requests.exceptions.RequestException, ValueError, StopIteration):
             return None
 
@@ -638,3 +653,46 @@ class API:
         else:
             return vixsrc_iframe_url, dl_url
 
+
+_ATTRIBUTE = re.compile(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)')
+
+
+def _attributes(line):
+    """Attributes of an HLS tag line (#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="a,b"), quotes removed."""
+    return {k: v.strip('"') for k, v in _ATTRIBUTE.findall(line.split(":", 1)[-1])}
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+_VIDEO = {"avc1": "h264", "avc3": "h264", "hvc1": "hevc", "hev1": "hevc", "av01": "av1", "vp09": "vp9"}
+_AUDIO = {"mp4a.40.2": "aac", "mp4a.40.5": "aac", "mp4a.40.29": "aac", "mp4a.40.34": "mp3",
+          "ac-3": "ac3", "ec-3": "eac3", "opus": "opus", "flac": "flac"}
+_H264_PROFILES = {0x42: "Baseline", 0x4D: "Main", 0x58: "Extended", 0x64: "High"}
+
+
+def _describe(attrs):
+    """What a variant declares: codecs are only reported when they are recognised."""
+    out = {}
+    for codec in (c.strip() for c in attrs.get("CODECS", "").split(",") if c.strip()):
+        family = codec.split(".")[0]
+        if family in _VIDEO:
+            out["video_codec"] = _VIDEO[family]
+            if family in ("avc1", "avc3") and len(codec) >= 11:
+                try:
+                    out["video_profile"] = _H264_PROFILES.get(int(codec[5:7], 16))
+                    out["video_level"] = int(codec[9:11], 16)
+                except ValueError:
+                    pass
+        elif codec in _AUDIO or family in _AUDIO:
+            out["audio_codec"] = _AUDIO.get(codec) or _AUDIO[family]
+    size = attrs.get("RESOLUTION", "").split("x")
+    if len(size) == 2 and all(p.isdigit() for p in size):
+        out["width"], out["height"] = int(size[0]), int(size[1])
+    if _int(attrs.get("BANDWIDTH")):
+        out["bitrate"] = _int(attrs["BANDWIDTH"])
+    return {k: v for k, v in out.items() if v is not None}

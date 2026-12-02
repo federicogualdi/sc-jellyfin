@@ -37,9 +37,6 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int OutroMinSeconds { get; set; } = 30;
 
-    /// <summary>Catalog folder ids shown in the home "latest from channels" row (comma separated, empty = off).</summary>
-    public string HomeFolders { get; set; } = "cat:movie:top10,cat:tv:top10";
-
     // ---- Catalog sync (scheduled tasks "Sync catalog" / "Update catalog") ----
 
     /// <summary>Folders (by title, comma separated) the full sync walks into, besides the top-level ones.</summary>
@@ -189,4 +186,22 @@ public class StreamMapping
 
     /// <summary>Optional path to the stream length in seconds (enables a real seek bar and resume positions).</summary>
     public string DurationPath { get; set; } = "duration";
+
+    // What the stream declares about itself. When present Jellyfin knows the codecs and can copy the
+    // stream instead of re-encoding it on the server. Leave a path empty to disable that detail.
+    public string VideoCodecPath { get; set; } = "video_codec";
+
+    public string VideoProfilePath { get; set; } = "video_profile";
+
+    public string VideoLevelPath { get; set; } = "video_level";
+
+    public string AudioCodecPath { get; set; } = "audio_codec";
+
+    public string AudioChannelsPath { get; set; } = "audio_channels";
+
+    public string WidthPath { get; set; } = "width";
+
+    public string HeightPath { get; set; } = "height";
+
+    public string BitratePath { get; set; } = "bitrate";
 }

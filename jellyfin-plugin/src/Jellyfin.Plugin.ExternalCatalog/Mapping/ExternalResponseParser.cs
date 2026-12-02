@@ -66,11 +66,25 @@ public static class ExternalResponseParser
                 url,
                 JsonPathReader.GetString(el, mapping.NamePath),
                 JsonPathReader.GetString(el, mapping.ContainerPath),
-                string.IsNullOrWhiteSpace(mapping.DurationPath) ? null : JsonPathReader.GetDouble(el, mapping.DurationPath)));
+                string.IsNullOrWhiteSpace(mapping.DurationPath) ? null : JsonPathReader.GetDouble(el, mapping.DurationPath),
+                Text(el, mapping.VideoCodecPath),
+                Text(el, mapping.VideoProfilePath),
+                Number(el, mapping.VideoLevelPath),
+                Text(el, mapping.AudioCodecPath),
+                Number(el, mapping.AudioChannelsPath),
+                Number(el, mapping.WidthPath),
+                Number(el, mapping.HeightPath),
+                Number(el, mapping.BitratePath)));
         }
 
         return streams;
     }
+
+    private static string? Text(JsonElement el, string path) =>
+        string.IsNullOrWhiteSpace(path) ? null : JsonPathReader.GetString(el, path);
+
+    private static int? Number(JsonElement el, string path) =>
+        string.IsNullOrWhiteSpace(path) || JsonPathReader.GetDouble(el, path) is not { } d ? null : (int)d;
 
     private static HashSet<string> Split(string? csv) =>
         (csv ?? string.Empty)

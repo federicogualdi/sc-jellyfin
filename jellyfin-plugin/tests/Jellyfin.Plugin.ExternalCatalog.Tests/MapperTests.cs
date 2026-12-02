@@ -107,6 +107,27 @@ public class ParserAndMapperTests
     }
 
     [Fact]
+    public void Declares_the_codecs_the_catalog_reports_for_the_stream()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            """{"url":"/p.m3u8","video_codec":"h264","video_profile":"High","video_level":31,"audio_codec":"aac","width":1280,"height":720,"bitrate":1800000}""");
+        var streams = ExternalResponseParser.ParseStreams(doc.RootElement, new StreamMapping());
+        var source = MediaSourceMapper.ToMediaSources("m:1", streams, "https://h.tld", Array.Empty<HeaderEntry>()).Single();
+        Assert.Equal(new[] { "h264", "aac" }, source.MediaStreams.Select(m => m.Codec));
+        Assert.Equal((1280, 720), (source.MediaStreams[0].Width, source.MediaStreams[0].Height));
+        Assert.Equal(1800000, source.Bitrate);
+    }
+
+    [Fact]
+    public void Declares_nothing_when_the_catalog_reports_no_codecs()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{"url":"/p.m3u8"}""");
+        var streams = ExternalResponseParser.ParseStreams(doc.RootElement, new StreamMapping());
+        var source = MediaSourceMapper.ToMediaSources("m:1", streams, "https://h.tld", Array.Empty<HeaderEntry>()).Single();
+        Assert.Empty(source.MediaStreams);
+    }
+
+    [Fact]
     public void Maps_streams_to_remote_http_sources_with_headers()
     {
         var streams = new[] { new ExternalStream("/v/master.m3u8", "HD", null) };

@@ -151,3 +151,64 @@ public sealed class RecentCatalogSyncTask : CatalogSyncTaskBase
         new TaskTriggerInfo { Type = TaskTriggerInfoType.DailyTrigger, TimeOfDayTicks = TimeSpan.FromHours(4).Ticks }
     };
 }
+
+/// <summary>
+/// One-off cleanup: before folders got their own copies of a title, items were stored once under a shared id.
+/// Those old rows would show up twice in search, so this removes every channel item without a folder context.
+/// </summary>
+public sealed class CleanupOldCopiesTask : IScheduledTask
+{
+    private readonly IChannelManager _channels;
+    private readonly IEnumerable<IChannel> _channelProviders;
+    private readonly ILibraryManager _library;
+    private readonly ILogger<CleanupOldCopiesTask> _logger;
+
+    public CleanupOldCopiesTask(
+        IChannelManager channels,
+        IEnumerable<IChannel> channelProviders,
+        ILibraryManager library,
+        ILogger<CleanupOldCopiesTask> logger)
+    {
+        _channels = channels;
+        _channelProviders = channelProviders;
+        _library = library;
+        _logger = logger;
+    }
+
+    public string Name => "Remove old catalog copies";
+
+    public string Key => "ExternalCatalogCleanup";
+
+    public string Description => "Run once after updating from a version before 1.0.13: deletes the old single-copy titles so they don't show twice in search. Run the full sync afterwards.";
+
+    public string Category => "External Catalog";
+
+    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    {
+        var channel = _channelProviders.OfType<ExternalCatalogChannel>().FirstOrDefault()
+            ?? throw new InvalidOperationException("External Catalog channel not registered");
+        var channelResult = await _channels.GetChannelsInternalAsync(new MediaBrowser.Model.Channels.ChannelQuery()).ConfigureAwait(false);
+        var channelId = channelResult.Items.FirstOrDefault(c => string.Equals(c.Name, channel.Name, StringComparison.Ordinal))?.Id
+            ?? throw new InvalidOperationException("Channel entity not found in Jellyfin");
+
+        var old = _library.GetItemList(new InternalItemsQuery { ChannelIds = new[] { channelId }, Recursive = true })
+            .Where(i => i.ExternalId is { } id
+                && Mapping.ExternalItemMapper.ParseFull(id) is { Context.Length: 0, ExternalId: var ext }
+                && !ext.StartsWith("cat:", StringComparison.Ordinal)
+                && !id.StartsWith(Mapping.ExternalItemMapper.CategoryPrefix, StringComparison.Ordinal))
+            .ToList();
+        _logger.LogInformation("Removing {Count} old catalog copies", old.Count);
+
+        var done = 0;
+        foreach (var item in old)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _library.DeleteItem(item, new DeleteOptions { DeleteFileLocation = false });
+            progress.Report(100.0 * ++done / Math.Max(1, old.Count));
+        }
+
+        _logger.LogInformation("Old catalog copies removed: {Count}", done);
+    }
+
+    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
+}

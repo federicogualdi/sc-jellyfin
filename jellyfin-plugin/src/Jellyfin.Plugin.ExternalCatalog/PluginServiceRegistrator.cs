@@ -35,5 +35,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<MediaBrowser.Controller.MediaSegments.IMediaSegmentProvider, OutroSegmentProvider>();
         serviceCollection.AddSingleton<MediaBrowser.Model.Tasks.IScheduledTask, FullCatalogSyncTask>();
         serviceCollection.AddSingleton<MediaBrowser.Model.Tasks.IScheduledTask, RecentCatalogSyncTask>();
+        serviceCollection.AddSingleton<MediaBrowser.Model.Tasks.IScheduledTask, CleanupOldCopiesTask>();
     }
 }

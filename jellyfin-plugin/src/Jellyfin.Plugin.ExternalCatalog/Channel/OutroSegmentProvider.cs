@@ -28,7 +28,7 @@ public sealed class OutroSegmentProvider : IMediaSegmentProvider
     public ValueTask<bool> Supports(BaseItem item) =>
         ValueTask.FromResult(
             item is Episode && item.SourceType == SourceType.Channel
-            && item.ExternalId is { } id && id.StartsWith(Mapping.ExternalItemMapper.MediaPrefix, StringComparison.Ordinal));
+            && Mapping.ExternalItemMapper.IsMedia(item.ExternalId));
 
     public Task CleanupExtractedData(Guid itemId, CancellationToken cancellationToken) => Task.CompletedTask;
 

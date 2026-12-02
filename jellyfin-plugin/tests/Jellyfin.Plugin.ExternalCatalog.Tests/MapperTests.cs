@@ -67,6 +67,38 @@ public class ParserAndMapperTests
     }
 
     [Fact]
+    public void Same_title_gets_a_different_id_in_each_folder()
+    {
+        var item = new ExternalItem("sc-1-x", "T", null, null, 2020, ExternalItemKind.Video);
+        var a = ExternalItemMapper.ToChannelItem(item, "https://h.tld", false, ExternalItemMapper.ContextFor("f:cat:movie:trending"));
+        var b = ExternalItemMapper.ToChannelItem(item, "https://h.tld", false, ExternalItemMapper.ContextFor("f:cat:movie:year:2020"));
+        Assert.NotEqual(a.Id, b.Id);
+        Assert.Equal("sc-1-x", ExternalItemMapper.ParseId(a.Id).ExternalId);
+        Assert.Equal("sc-1-x", ExternalItemMapper.ParseId(b.Id).ExternalId);
+        Assert.True(ExternalItemMapper.IsMedia(a.Id));
+        Assert.Equal("sc-1-x", a.ProviderIds[ExternalItemMapper.ProviderKey]);
+    }
+
+    [Fact]
+    public void Children_of_a_series_inherit_the_series_context_and_section_folders_stay_plain()
+    {
+        var series = new ExternalItem("sc-2-s", "S", null, null, null, ExternalItemKind.Folder, "series");
+        var ctx = ExternalItemMapper.ContextFor("f:cat:tv:trending");
+        var seriesInfo = ExternalItemMapper.ToChannelItem(series, "https://h.tld", false, ctx);
+        Assert.Equal(ctx, ExternalItemMapper.ContextFor(seriesInfo.Id));
+        var section = new ExternalItem("cat:movie:years", "Anni", null, null, null, ExternalItemKind.Folder);
+        Assert.Equal("f:cat:movie:years", ExternalItemMapper.ToChannelItem(section, "https://h.tld", false, ctx).Id);
+        Assert.Equal(("f:", "cat:movie:years"), ExternalItemMapper.ParseId("f:cat:movie:years"));
+    }
+
+    [Fact]
+    public void Year_folders_carry_a_date_so_the_newest_year_sorts_first()
+    {
+        var y = new ExternalItem("cat:movie:year:2026", "2026", null, null, null, ExternalItemKind.Folder);
+        Assert.Equal(new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc), ExternalItemMapper.ToChannelItem(y, "https://h.tld", false).DateCreated);
+    }
+
+    [Fact]
     public void Category_ids_are_prefixed_and_round_trip()
     {
         var item = new ExternalItem("5", "Cat", null, null, null, ExternalItemKind.Folder);

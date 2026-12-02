@@ -55,7 +55,7 @@ public sealed class PlaybackTracker : IHostedService
         {
             var item = e.Item;
             if (item is null || item.SourceType != SourceType.Channel
-                || item.ExternalId is null || !item.ExternalId.StartsWith(Mapping.ExternalItemMapper.MediaPrefix, StringComparison.Ordinal))
+                || !Mapping.ExternalItemMapper.IsMedia(item.ExternalId))
             {
                 return;
             }
@@ -78,6 +78,8 @@ public sealed class PlaybackTracker : IHostedService
                 {
                     QueueNext(user, episode);
                 }
+
+                Mirror(user, item);
             }
         }
         catch (Exception ex)
@@ -117,6 +119,34 @@ public sealed class PlaybackTracker : IHostedService
         nextData.PlaybackPositionTicks = NextEpisodeTicks;
         nextData.LastPlayedDate = DateTime.UtcNow;  // rank it first in Continue Watching
         _userData.SaveUserData(user, next, nextData, UserDataSaveReason.PlaybackProgress, CancellationToken.None);
+        Mirror(user, next);
         _logger.LogInformation("Queued next episode {Name} in continue watching", next.Name);
+    }
+
+    /// <summary>
+    /// Marks the other copies of the same title (it lives once per folder) as watched.
+    /// The resume position is deliberately not copied: every copy would then appear in Continue Watching.
+    /// </summary>
+    private void Mirror(Jellyfin.Database.Implementations.Entities.User user, BaseItem item)
+    {
+        var source = _userData.GetUserData(user, item);
+        if (source is not { Played: true })
+        {
+            return;
+        }
+
+        foreach (var copy in ItemCopies.Siblings(_library, item))
+        {
+            var target = _userData.GetUserData(user, copy);
+            if (target is null || target.Played)
+            {
+                continue;
+            }
+
+            target.Played = true;
+            target.PlayCount = Math.Max(target.PlayCount, source.PlayCount);
+            target.PlaybackPositionTicks = 0;
+            _userData.SaveUserData(user, copy, target, UserDataSaveReason.TogglePlayed, CancellationToken.None);
+        }
     }
 }

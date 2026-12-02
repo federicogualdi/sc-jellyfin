@@ -37,6 +37,9 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int OutroMinSeconds { get; set; } = 30;
 
+    /// <summary>Catalog folder ids shown in the home "latest from channels" row (comma separated, empty = off).</summary>
+    public string HomeFolders { get; set; } = "cat:movie:top10,cat:tv:top10";
+
     // ---- Catalog sync (scheduled tasks "Sync catalog" / "Update catalog") ----
 
     /// <summary>Folders (by title, comma separated) the full sync walks into, besides the top-level ones.</summary>

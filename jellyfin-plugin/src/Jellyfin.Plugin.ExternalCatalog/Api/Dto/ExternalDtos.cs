@@ -36,4 +36,13 @@ public sealed record ExternalStream(
     int? AudioChannels = null,
     int? Width = null,
     int? Height = null,
-    int? Bitrate = null);
+    int? Bitrate = null,
+    int? VideoIndex = null,
+    IReadOnlyList<ExternalAudioTrack>? AudioTracks = null,
+    IReadOnlyList<ExternalSubtitleTrack>? SubtitleTracks = null);
+
+/// <summary>An audio track of the stream; Index is its stream number inside the playlist.</summary>
+public sealed record ExternalAudioTrack(int Index, string? Language, string? Name, bool IsDefault);
+
+/// <summary>A subtitle track delivered as a plain file.</summary>
+public sealed record ExternalSubtitleTrack(string Url, string? Language, string? Name, bool IsForced);

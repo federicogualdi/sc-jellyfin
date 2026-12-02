@@ -119,6 +119,27 @@ public class ParserAndMapperTests
     }
 
     [Fact]
+    public void Declares_audio_languages_and_external_subtitles_with_the_numbers_of_the_playlist()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            """
+            {"url":"/api/v1/hls/master.m3u8?u=x","video_codec":"h264","audio_codec":"aac","video_index":2,
+             "audio_tracks":[{"index":0,"language":"ita","name":"Italian","default":true},{"index":1,"language":"eng","name":"English","default":false}],
+             "subtitle_tracks":[{"language":"ita","name":"Italian [Forced]","forced":true,"url":"/api/v1/hls/subtitle.vtt?u=y"}]}
+            """);
+        var streams = ExternalResponseParser.ParseStreams(doc.RootElement, new StreamMapping());
+        var source = MediaSourceMapper.ToMediaSources("m:1", streams, "http://svc:8100", Array.Empty<HeaderEntry>()).Single();
+        Assert.Equal("http://svc:8100/api/v1/hls/master.m3u8?u=x", source.Path);
+        var byIndex = source.MediaStreams.ToDictionary(m => m.Index);
+        Assert.Equal(MediaBrowser.Model.Entities.MediaStreamType.Video, byIndex[2].Type);
+        Assert.Equal(("ita", true), (byIndex[0].Language, byIndex[0].IsDefault));
+        Assert.Equal("eng", byIndex[1].Language);
+        Assert.True(byIndex[3].IsExternal && byIndex[3].IsForced);
+        Assert.Equal("http://svc:8100/api/v1/hls/subtitle.vtt?u=y", byIndex[3].Path);
+        Assert.Equal(0, source.DefaultAudioStreamIndex);
+    }
+
+    [Fact]
     public void Declares_nothing_when_the_catalog_reports_no_codecs()
     {
         using var doc = System.Text.Json.JsonDocument.Parse("""{"url":"/p.m3u8"}""");

@@ -31,6 +31,20 @@ class ItemList(BaseModel):
     total: int
 
 
+class AudioTrack(BaseModel):
+    index: int  # stream number inside the playlist we serve
+    language: str = ""
+    name: str = ""
+    default: bool = False
+
+
+class SubtitleTrack(BaseModel):
+    language: str
+    name: str = ""
+    forced: bool = False
+    url: str  # plain .vtt file
+
+
 class StreamInfo(BaseModel):
     url: str
     quality: str = "default"
@@ -45,6 +59,9 @@ class StreamInfo(BaseModel):
     width: Optional[int] = None
     height: Optional[int] = None
     bitrate: Optional[int] = None  # bits per second
+    video_index: Optional[int] = None  # stream number of the video inside the playlist we serve
+    audio_tracks: list[AudioTrack] = []
+    subtitle_tracks: list[SubtitleTrack] = []
 
 
 class ErrorBody(BaseModel):

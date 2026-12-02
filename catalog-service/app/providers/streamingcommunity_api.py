@@ -250,11 +250,13 @@ class API:
             if master.status_code != 200:
                 return None
             lines = master.text.splitlines()
+            raw_master = master.text
             variants = [(_attributes(l), lines[i + 1].strip()) for i, l in enumerate(lines[:-1])
                         if l.startswith("#EXT-X-STREAM-INF")]
             if not variants:
                 return None
             info = dict(_describe(max(variants, key=lambda v: _int(v[0].get("BANDWIDTH")) or 0)[0]))
+            info["_master"] = raw_master
             channels = next((_int(a.get("CHANNELS", "").split("/")[0]) for a in
                              (_attributes(l) for l in lines if l.startswith("#EXT-X-MEDIA") and "TYPE=AUDIO" in l)
                              if a.get("CHANNELS")), None)

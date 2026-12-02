@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.ExternalCatalog.Api.Dto;
 using Jellyfin.Plugin.ExternalCatalog.Configuration;
+using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
@@ -48,7 +49,7 @@ public static class MediaSourceMapper
                 Type = MediaSourceType.Default,
                 RequiredHttpHeaders = new Dictionary<string, string>(headers)
             };
-            DeclareStreams(source, s);
+            DeclareStreams(source, s, baseUrl);
             result.Add(source);
         }
 
@@ -60,18 +61,19 @@ public static class MediaSourceMapper
     /// re-encoding everything on the server; with them it can copy the streams. Only declared when the
     /// catalog reported them for this very stream.
     /// </summary>
-    private static void DeclareStreams(MediaSourceInfo source, ExternalStream s)
+    private static void DeclareStreams(MediaSourceInfo source, ExternalStream s, string baseUrl)
     {
         if (string.IsNullOrWhiteSpace(s.VideoCodec))
         {
             return;
         }
 
+        var videoIndex = s.VideoIndex ?? 0;
         var streams = new List<MediaStream>
         {
             new()
             {
-                Index = 0,
+                Index = videoIndex,
                 Type = MediaStreamType.Video,
                 Codec = s.VideoCodec,
                 Profile = s.VideoProfile,
@@ -84,21 +86,45 @@ public static class MediaSourceMapper
             }
         };
 
-        if (!string.IsNullOrWhiteSpace(s.AudioCodec))
+        var audio = s.AudioTracks is { Count: > 0 }
+            ? s.AudioTracks
+            : string.IsNullOrWhiteSpace(s.AudioCodec) ? Array.Empty<ExternalAudioTrack>() : new[] { new ExternalAudioTrack(videoIndex + 1, null, null, true) };
+        foreach (var track in audio)
         {
             streams.Add(new MediaStream
             {
-                Index = 1,
+                Index = track.Index,
                 Type = MediaStreamType.Audio,
-                Codec = s.AudioCodec,
+                Codec = s.AudioCodec ?? "aac",
+                Language = track.Language,
+                Title = track.Name,
                 Channels = s.AudioChannels ?? 2,
-                IsDefault = true
+                IsDefault = track.IsDefault
             });
         }
 
-        source.MediaStreams = streams;
+        // External subtitle files get indexes after the playlist's own streams (ffmpeg never sees them).
+        var next = streams.Max(m => m.Index) + 1;
+        foreach (var sub in s.SubtitleTracks ?? Array.Empty<ExternalSubtitleTrack>())
+        {
+            streams.Add(new MediaStream
+            {
+                Index = next++,
+                Type = MediaStreamType.Subtitle,
+                Codec = "webvtt",
+                Language = sub.Language,
+                Title = sub.Name,
+                IsForced = sub.IsForced,
+                IsExternal = true,
+                SupportsExternalStream = true,
+                DeliveryMethod = SubtitleDeliveryMethod.External,
+                Path = UrlHelper.Absolutize(baseUrl, sub.Url)
+            });
+        }
+
+        source.MediaStreams = streams.OrderBy(m => m.Index).ToList();
         source.Bitrate = s.Bitrate;
-        source.DefaultAudioStreamIndex = streams.Count > 1 ? 1 : null;
+        source.DefaultAudioStreamIndex = audio.FirstOrDefault(a => a.IsDefault)?.Index ?? audio.FirstOrDefault()?.Index;
     }
 
     /// <summary>

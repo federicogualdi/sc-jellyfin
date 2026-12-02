@@ -97,6 +97,19 @@ async def stream(item_id: str):
     return await provider.resolve_stream(item_id)
 
 
+@app.get("/api/v1/hls/master.m3u8")
+async def hls_master(u: str):
+    """Slimmed HLS master read by ffmpeg (public: ffmpeg does not send the API key; only known stream hosts)."""
+    from fastapi.responses import Response
+    return Response(await provider.hls_master(u), media_type="application/vnd.apple.mpegurl")
+
+
+@app.get("/api/v1/hls/subtitle.vtt")
+async def hls_subtitle(u: str):
+    from fastapi.responses import Response
+    return Response(await provider.hls_subtitle(u), media_type="text/vtt; charset=utf-8")
+
+
 @app.get("/domain", dependencies=auth)
 async def get_domain():
     return {"active": domains.active, "candidates": domains.candidates()}

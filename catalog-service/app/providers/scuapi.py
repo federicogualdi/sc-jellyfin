@@ -4,8 +4,9 @@ import datetime
 import re
 import time
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
+from .. import hls
 from .streamingcommunity_api import API
 from ..config import Settings
 from ..domain import DomainManager
@@ -58,6 +59,14 @@ def _image(images: Any, cdn: str = ""):
             if found:
                 return found
     return None
+
+
+def _fetch_text(url: str) -> str:
+    import requests
+    r = requests.get(url, headers={"user-agent": "Mozilla/5.0"}, timeout=15)
+    if r.status_code != 200:
+        raise UpstreamError(f"stream playlist unavailable ({r.status_code})")
+    return r.text
 
 
 class ScuapiProvider(Provider):
@@ -354,5 +363,41 @@ class ScuapiProvider(Provider):
             duration = max(duration - _DURATION_MARGIN, 1.0)
         declared = {k: info[k] for k in ("video_codec", "video_profile", "video_level", "audio_codec",
                                          "audio_channels", "width", "height", "bitrate") if k in info}
+        extra = {}
+        slimmed = None
+        if self.cfg.stream_simplify and info.get("_master"):
+            slimmed = hls.slim(info["_master"], stream_url, self.cfg.stream_audio_languages,
+                               self.cfg.stream_subtitle_languages, self.cfg.stream_max_height, hls.subtitle_path)
+        if slimmed:
+            # Jellyfin gets the small playlist (fast start) and a description whose stream numbers match it.
+            declared.update({k: v for k, v in slimmed.variant.items()})
+            extra = {"video_index": slimmed.video_index, "audio_tracks": slimmed.audio,
+                     "subtitle_tracks": slimmed.subtitles}
+            stream_url, ext = hls.master_path(stream_url), "m3u8"
         return StreamInfo(url=stream_url, quality="auto", duration=duration,
-                          container=ext if ext in ("m3u8", "mpd") else "m3u8", **declared)
+                          container=ext if ext in ("m3u8", "mpd") else "m3u8", **declared, **extra)
+
+    def _check_upstream(self, url: str) -> None:
+        """Only the configured streaming hosts may be fetched on behalf of a caller."""
+        host = (urlparse(url).hostname or "").lower()
+        if urlparse(url).scheme != "https" or host not in self._vixsrc_candidates:
+            raise NotFound("unknown stream host")
+
+    async def hls_master(self, upstream_url: str) -> str:
+        self._check_upstream(upstream_url)
+        text = await asyncio.to_thread(_fetch_text, upstream_url)
+        slimmed = hls.slim(text, upstream_url, self.cfg.stream_audio_languages, self.cfg.stream_subtitle_languages,
+                           self.cfg.stream_max_height)
+        return slimmed.master if slimmed else text
+
+    async def hls_subtitle(self, playlist_url: str) -> str:
+        self._check_upstream(playlist_url)
+        playlist = await asyncio.to_thread(_fetch_text, playlist_url)
+        segments = [urljoin(playlist_url, l.strip()) for l in playlist.splitlines() if l.strip() and not l.startswith("#")]
+        parts = []
+        for seg in segments[:50]:
+            if not seg.lower().startswith("https://"):
+                continue
+            body = await asyncio.to_thread(_fetch_text, seg)
+            parts.append(body if not parts else re.sub(r"^\ufeff?WEBVTT[^\n]*\n+", "", body))
+        return "\n".join(parts) if parts else "WEBVTT\n"

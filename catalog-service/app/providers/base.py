@@ -34,3 +34,13 @@ class Provider(ABC):
     async def health(self) -> bool:
         """Deep health check (only used by /health?deep=1)."""
         return True
+
+    async def hls_master(self, upstream_url: str) -> str:
+        """Slimmed HLS master for a stream URL previously returned by resolve_stream()."""
+        from ..errors import NotFound
+        raise NotFound("hls not supported by this provider")
+
+    async def hls_subtitle(self, playlist_url: str) -> str:
+        """A subtitle track as a single WebVTT document."""
+        from ..errors import NotFound
+        raise NotFound("hls not supported by this provider")

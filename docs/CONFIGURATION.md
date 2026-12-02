@@ -83,3 +83,19 @@ The service keeps the upstream domain alive without restarts:
 
 Posters are served through `/api/v1/img/<file>` (a redirect to the current CDN), so URLs stored by Jellyfin survive
 a domain change. Manual override stays available: `POST /admin/domain {"domain": "..."}`.
+
+## Fast start, audio languages and subtitles (add-on options)
+
+The streaming host publishes a master playlist with every quality, audio language and up to ~40 subtitle tracks.
+Opening all of them is what makes a stream take several seconds to start. The service now serves Jellyfin a small
+playlist with only what you want, and hands the subtitles over as plain files.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `stream_simplify` | `true` | `false` = give Jellyfin the host's own playlist (slower start) |
+| `stream_audio_languages` | `ita,eng` | Audio languages to keep, preferred first (the first one is the default audio) |
+| `stream_subtitle_languages` | `ita,eng` | Subtitle languages offered in the player |
+| `stream_max_height` | `0` | Highest video height (e.g. `720`, `480`); `0` = best available |
+
+Jellyfin still picks the audio and subtitles from your own profile preferences when they match; you can change
+them from the player menu while watching. If a playlist cannot be read, the service falls back to the host's own one.

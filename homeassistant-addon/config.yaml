@@ -1,5 +1,5 @@
 name: "Catalog service"
-version: "1.0.11"
+version: "1.0.12"
 slug: catalog-service
 url: "https://github.com/federicogualdi/sc-jellyfin"
 image: "ghcr.io/federicogualdi/{arch}-catalog-service"
@@ -19,6 +19,10 @@ options:
   telegram_channel: "Streaming_community_sito"
   telegram_poll_minutes: 10
   domain_health_path: "/"
+  stream_simplify: true
+  stream_audio_languages: "ita,eng"
+  stream_subtitle_languages: "ita,eng"
+  stream_max_height: 0
   api_key: ""
   page_size: 50
   connect_timeout: 3
@@ -34,6 +38,10 @@ schema:
   telegram_channel: str?
   telegram_poll_minutes: int(1,1440)?
   domain_health_path: str?
+  stream_simplify: bool?
+  stream_audio_languages: str?
+  stream_subtitle_languages: str?
+  stream_max_height: int(0,4320)?
   api_key: password?
   page_size: int(1,200)
   connect_timeout: float(1,30)

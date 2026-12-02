@@ -32,6 +32,10 @@ class Settings:
     vixsrc_fallback_domains: list[str] = field(default_factory=list)
     telegram_channel: str = "Streaming_community_sito"  # public channel announcing the current domain ("" = off)
     telegram_poll_minutes: int = 10
+    stream_simplify: bool = True           # serve a slimmed master (fast start); False = the CDN's own master
+    stream_audio_languages: str = "ita,eng"      # preferred first; the first is the default audio
+    stream_subtitle_languages: str = "ita,eng"
+    stream_max_height: int = 0                   # 0 = best quality available
     api_key: str = ""                      # empty = no auth
     page_size: int = 50
     connect_timeout: float = 3.0
@@ -63,6 +67,10 @@ class Settings:
             vixsrc_fallback_domains=[str(d).strip() for d in vfb if str(d).strip()],
             telegram_channel=str(get("telegram_channel", "Streaming_community_sito")).strip().lstrip("@"),
             telegram_poll_minutes=max(1, int(get("telegram_poll_minutes", 10))),
+            stream_simplify=str(get("stream_simplify", True)).lower() not in ("0", "false", "no", "off"),
+            stream_audio_languages=str(get("stream_audio_languages", "ita,eng")),
+            stream_subtitle_languages=str(get("stream_subtitle_languages", "ita,eng")),
+            stream_max_height=max(0, int(get("stream_max_height", 0))),
             api_key=str(get("api_key", "")),
             page_size=int(get("page_size", 50)),
             connect_timeout=float(get("connect_timeout", 3.0)),

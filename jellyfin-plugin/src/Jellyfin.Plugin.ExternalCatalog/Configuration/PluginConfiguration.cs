@@ -204,4 +204,11 @@ public class StreamMapping
     public string HeightPath { get; set; } = "height";
 
     public string BitratePath { get; set; } = "bitrate";
+
+    /// <summary>Stream number of the video, and lists of audio / subtitle tracks (objects with index, language, name, default, forced, url).</summary>
+    public string VideoIndexPath { get; set; } = "video_index";
+
+    public string AudioTracksPath { get; set; } = "audio_tracks";
+
+    public string SubtitleTracksPath { get; set; } = "subtitle_tracks";
 }

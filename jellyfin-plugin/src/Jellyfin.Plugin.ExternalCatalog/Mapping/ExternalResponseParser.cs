@@ -74,11 +74,30 @@ public static class ExternalResponseParser
                 Number(el, mapping.AudioChannelsPath),
                 Number(el, mapping.WidthPath),
                 Number(el, mapping.HeightPath),
-                Number(el, mapping.BitratePath)));
+                Number(el, mapping.BitratePath),
+                Number(el, mapping.VideoIndexPath),
+                AudioTracks(el, mapping.AudioTracksPath),
+                SubtitleTracks(el, mapping.SubtitleTracksPath)));
         }
 
         return streams;
     }
+
+    private static IReadOnlyList<ExternalAudioTrack>? AudioTracks(JsonElement el, string path) =>
+        string.IsNullOrWhiteSpace(path) ? null
+            : JsonPathReader.GetArray(el, path)
+                .Where(t => Number(t, "index") is not null)
+                .Select(t => new ExternalAudioTrack(Number(t, "index")!.Value, Text(t, "language"), Text(t, "name"), JsonPathReader.GetString(t, "default") == "True"
+                    || string.Equals(JsonPathReader.GetString(t, "default"), "true", StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+
+    private static IReadOnlyList<ExternalSubtitleTrack>? SubtitleTracks(JsonElement el, string path) =>
+        string.IsNullOrWhiteSpace(path) ? null
+            : JsonPathReader.GetArray(el, path)
+                .Where(t => !string.IsNullOrWhiteSpace(Text(t, "url")))
+                .Select(t => new ExternalSubtitleTrack(Text(t, "url")!, Text(t, "language"), Text(t, "name"),
+                    string.Equals(JsonPathReader.GetString(t, "forced"), "true", StringComparison.OrdinalIgnoreCase)))
+                .ToList();
 
     private static string? Text(JsonElement el, string path) =>
         string.IsNullOrWhiteSpace(path) ? null : JsonPathReader.GetString(el, path);

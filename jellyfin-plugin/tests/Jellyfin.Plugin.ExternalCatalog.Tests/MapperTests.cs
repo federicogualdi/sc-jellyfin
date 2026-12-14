@@ -140,6 +140,44 @@ public class ParserAndMapperTests
     }
 
     [Fact]
+    public void Proxy_option_hands_the_player_an_address_on_this_server()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            """{"url":"/api/v1/hls/master.m3u8?u=x","source_url":"https://p.tld/playlist/1?token=a&expires=2","video_codec":"h264","audio_codec":"aac"}""");
+        var streams = ExternalResponseParser.ParseStreams(doc.RootElement, new StreamMapping());
+        var headers = new[] { new HeaderEntry { Name = "Referer", Value = "https://h.tld/" } };
+        var source = MediaSourceMapper.ToMediaSources("m:1", streams, "http://svc:8100", headers,
+            new ProxyRoute("https://jf.tld:8920/", "123-abc")).Single();
+        Assert.Equal("https://jf.tld:8920/ExternalCatalog/hls/123-abc/proxy?master=true&u="
+            + Uri.EscapeDataString("https://p.tld/playlist/1?token=a&expires=2"), source.Path);
+        Assert.Equal("m3u8", source.Container);
+        Assert.Empty(source.RequiredHttpHeaders);
+        Assert.True(source.SupportsDirectPlay);
+    }
+
+    [Fact]
+    public void Proxy_option_without_a_provider_playlist_keeps_the_normal_address()
+    {
+        var streams = new[] { new ExternalStream("/v/master.m3u8", "HD", null) };
+        var source = MediaSourceMapper.ToMediaSources("m:1", streams, "https://h.tld", Array.Empty<HeaderEntry>(),
+            new ProxyRoute("https://jf.tld", "1-a")).Single();
+        Assert.Equal("https://h.tld/v/master.m3u8", source.Path);
+    }
+
+    [Fact]
+    public void Proxy_token_is_signed_and_expires()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var token = ProxyToken.Create("secret", now.AddDays(1));
+        Assert.True(ProxyToken.IsValid("secret", token, now));
+        Assert.False(ProxyToken.IsValid("other", token, now));
+        Assert.False(ProxyToken.IsValid("secret", token, now.AddDays(2)));
+        Assert.False(ProxyToken.IsValid("secret", "9999999999-" + new string('0', 64), now));
+        Assert.False(ProxyToken.IsValid("secret", null, now));
+        Assert.False(ProxyToken.IsValid("", token, now));
+    }
+
+    [Fact]
     public void Declares_nothing_when_the_catalog_reports_no_codecs()
     {
         using var doc = System.Text.Json.JsonDocument.Parse("""{"url":"/p.m3u8"}""");

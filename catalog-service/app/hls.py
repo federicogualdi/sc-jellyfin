@@ -11,7 +11,7 @@ then audio when the audio is muxed into the video playlist). Because we write th
 """
 import re
 from dataclasses import dataclass, field
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlparse
 
 from .providers.streamingcommunity_api import _attributes, _describe, _int
 
@@ -20,6 +20,7 @@ from .providers.streamingcommunity_api import _attributes, _describe, _int
 class Variant:
     attrs: dict
     uri: str
+    line: str = ""  # the #EXT-X-STREAM-INF line as served
 
     @property
     def bandwidth(self) -> int:
@@ -53,22 +54,27 @@ def _matches(language: str, wanted: list[str]) -> int:
 def parse(text: str):
     lines = text.splitlines()
     media = [(_attributes(l), l) for l in lines if l.startswith("#EXT-X-MEDIA")]
-    variants = [Variant(_attributes(l), lines[i + 1].strip()) for i, l in enumerate(lines[:-1])
+    variants = [Variant(_attributes(l), lines[i + 1].strip(), l) for i, l in enumerate(lines[:-1])
                 if l.startswith("#EXT-X-STREAM-INF")]
     return media, variants
 
 
-def choose_variant(variants: list[Variant], max_height: int = 0) -> Variant | None:
-    if not variants:
-        return None
+def allowed_variants(variants: list[Variant], max_height: int = 0) -> list[Variant]:
     allowed = [v for v in variants if not max_height or not v.height or v.height <= max_height]
-    pool = allowed or [min(variants, key=lambda v: v.height or 10 ** 6)]
-    return max(pool, key=lambda v: v.bandwidth)
+    return allowed or ([min(variants, key=lambda v: v.height or 10 ** 6)] if variants else [])
+
+
+def choose_variant(variants: list[Variant], max_height: int = 0) -> Variant | None:
+    pool = allowed_variants(variants, max_height)
+    return max(pool, key=lambda v: v.bandwidth) if pool else None
 
 
 def slim(text: str, master_url: str, audio_languages: str = "ita,eng", subtitle_languages: str = "ita,eng",
-         max_height: int = 0, subtitle_url=None) -> Selection | None:
-    """Returns the slimmed master and the description of what it contains, or None if the master is unusable."""
+         max_height: int = 0, subtitle_url=None, all_variants: bool = False) -> Selection | None:
+    """Returns the slimmed master and the description of what it contains, or None if the master is unusable.
+
+    all_variants keeps every video quality within the height limit (for a player that picks one by itself)
+    instead of only the best one (for ffmpeg, which cannot switch quality while playing)."""
     media, variants = parse(text)
     best = choose_variant(variants, max_height)
     if best is None:
@@ -89,13 +95,12 @@ def slim(text: str, master_url: str, audio_languages: str = "ita,eng", subtitle_
         out.append(line)
         audio.append({"index": position, "language": attrs.get("LANGUAGE", ""), "name": attrs.get("NAME", ""),
                       "default": position == 0})
-    inf = re.sub(r',?SUBTITLES="[^"]*"', "", next(
-        l for l in text.splitlines() if l.startswith("#EXT-X-STREAM-INF") and
-        _attributes(l).get("BANDWIDTH") == best.attrs.get("BANDWIDTH") and
-        _attributes(l).get("RESOLUTION") == best.attrs.get("RESOLUTION")))
-    if not chosen:
-        inf = re.sub(r',?AUDIO="[^"]*"', "", inf)
-    out += [inf, best.uri]
+    kept = sorted(allowed_variants(variants, max_height), key=lambda v: -v.bandwidth) if all_variants else [best]
+    for variant in kept:
+        inf = re.sub(r',?SUBTITLES="[^"]*"', "", variant.line)
+        if not chosen:
+            inf = re.sub(r',?AUDIO="[^"]*"', "", inf)
+        out += [inf, variant.uri]
 
     wanted_subs = _languages(subtitle_languages)
     subtitles = []
@@ -126,3 +131,42 @@ def master_path(master_url: str) -> str:
 
 def subtitle_path(playlist_url: str) -> str:
     return "/api/v1/hls/subtitle.vtt?u=" + quote(playlist_url, safe="")
+
+
+# ---- pass-through proxy -------------------------------------------------------------------------------------
+
+_URI_ATTRIBUTE = re.compile(r'URI="([^"]*)"')
+
+
+def proxy_uri(url: str) -> str:
+    """Relative on purpose: the same playlist works behind the service and behind the Jellyfin plugin."""
+    return "proxy?u=" + quote(url, safe="")
+
+
+def rewrite(text: str, base_url: str):
+    """Points every address of a playlist (variants, audio, keys, init maps, segments) back at the proxy.
+
+    Returns (playlist, segment urls in order, hosts of all the addresses)."""
+    out, segments, hosts = [], [], set()
+
+    def swap(uri: str) -> str:
+        absolute = urljoin(base_url, uri.strip())
+        if urlparse(absolute).scheme not in ("http", "https"):
+            return uri
+        hosts.add((urlparse(absolute).hostname or "").lower())
+        return proxy_uri(absolute)
+
+    for line in text.splitlines():
+        if not line.strip():
+            out.append(line)
+        elif line.startswith("#"):
+            out.append(_URI_ATTRIBUTE.sub(lambda m: 'URI="' + swap(m.group(1)) + '"', line))
+        else:
+            absolute = urljoin(base_url, line.strip())
+            segments.append(absolute)
+            out.append(swap(line))
+    return "\n".join(out) + "\n", segments, hosts
+
+
+def is_playlist(body: bytes) -> bool:
+    return body[:7] == b"#EXTM3U"

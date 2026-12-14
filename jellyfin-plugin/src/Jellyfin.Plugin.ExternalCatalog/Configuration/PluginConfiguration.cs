@@ -37,6 +37,20 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int OutroMinSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// Streams go through a pass-through proxy hosted by this plugin instead of being copied by ffmpeg: the
+    /// player gets an address on this Jellyfin server, which hands the provider's playlists and segments on
+    /// untouched. No server-side video work, the provider always sees this server's address, and the player
+    /// picks quality, audio and subtitles by itself. Off = the stream is remuxed by Jellyfin as before.
+    /// </summary>
+    public bool ProxyStreams { get; set; }
+
+    /// <summary>Address clients use to reach this Jellyfin (e.g. https://jellyfin.example:8920). Empty = taken from the request.</summary>
+    public string PublicUrl { get; set; } = string.Empty;
+
+    /// <summary>Key that signs the proxy addresses; generated on first use.</summary>
+    public string ProxySecret { get; set; } = string.Empty;
+
     // ---- Catalog sync (scheduled tasks "Sync catalog" / "Update catalog") ----
 
     /// <summary>Folders (by title, comma separated) the full sync walks into, besides the top-level ones.</summary>
@@ -207,6 +221,9 @@ public class StreamMapping
 
     /// <summary>Stream number of the video, and lists of audio / subtitle tracks (objects with index, language, name, default, forced, url).</summary>
     public string VideoIndexPath { get; set; } = "video_index";
+
+    /// <summary>The provider's own playlist, handed to the pass-through proxy.</summary>
+    public string SourceUrlPath { get; set; } = "source_url";
 
     public string AudioTracksPath { get; set; } = "audio_tracks";
 

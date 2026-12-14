@@ -36,6 +36,7 @@ class Settings:
     stream_audio_languages: str = "ita,eng"      # preferred first; the first is the default audio
     stream_subtitle_languages: str = "ita,eng"
     stream_max_height: int = 0                   # 0 = best quality available
+    stream_prefetch: int = 4                     # segments fetched ahead by the pass-through proxy
     api_key: str = ""                      # empty = no auth
     page_size: int = 50
     connect_timeout: float = 3.0
@@ -71,6 +72,7 @@ class Settings:
             stream_audio_languages=str(get("stream_audio_languages", "ita,eng")),
             stream_subtitle_languages=str(get("stream_subtitle_languages", "ita,eng")),
             stream_max_height=max(0, int(get("stream_max_height", 0))),
+            stream_prefetch=max(0, min(int(get("stream_prefetch", 4)), 20)),
             api_key=str(get("api_key", "")),
             page_size=int(get("page_size", 50)),
             connect_timeout=float(get("connect_timeout", 3.0)),

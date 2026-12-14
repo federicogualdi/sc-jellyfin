@@ -77,7 +77,8 @@ public static class ExternalResponseParser
                 Number(el, mapping.BitratePath),
                 Number(el, mapping.VideoIndexPath),
                 AudioTracks(el, mapping.AudioTracksPath),
-                SubtitleTracks(el, mapping.SubtitleTracksPath)));
+                SubtitleTracks(el, mapping.SubtitleTracksPath),
+                Text(el, mapping.SourceUrlPath)));
         }
 
         return streams;

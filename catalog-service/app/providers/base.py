@@ -40,6 +40,11 @@ class Provider(ABC):
         from ..errors import NotFound
         raise NotFound("hls not supported by this provider")
 
+    async def hls_proxy(self, url: str, master: bool = False):
+        """(body, content type) of any address inside a stream, playlists rewritten to come back here."""
+        from ..errors import NotFound
+        raise NotFound("hls not supported by this provider")
+
     async def hls_subtitle(self, playlist_url: str) -> str:
         """A subtitle track as a single WebVTT document."""
         from ..errors import NotFound

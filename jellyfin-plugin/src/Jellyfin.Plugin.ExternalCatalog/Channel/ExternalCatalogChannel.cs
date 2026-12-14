@@ -210,9 +210,39 @@ public class ExternalCatalogChannel : IChannel, IRequiresMediaInfoCallback
         }
 
         var streams = ExternalResponseParser.ParseStreams(response.Root, cfg.StreamMapping);
-        var sources = MediaSourceMapper.ToMediaSources(id, streams, response.BaseUrl, cfg.StreamHeaders);
+        var sources = MediaSourceMapper.ToMediaSources(id, streams, response.BaseUrl, cfg.StreamHeaders, ProxyRouteFor(cfg));
         await StoreRuntimeAsync(id, sources, cancellationToken).ConfigureAwait(false);
         return sources;
+    }
+
+    /// <summary>The pass-through proxy address handed to players, or null when the option is off or no address is known.</summary>
+    private ProxyRoute? ProxyRouteFor(PluginConfiguration cfg)
+    {
+        if (!cfg.ProxyStreams)
+        {
+            return null;
+        }
+
+        var publicUrl = cfg.PublicUrl.Trim();
+        if (publicUrl.Length == 0)
+        {
+            var request = _services.GetService<Microsoft.AspNetCore.Http.IHttpContextAccessor>()?.HttpContext?.Request;
+            if (request is null || !request.Host.HasValue)
+            {
+                _logger.LogWarning("Pass-through proxy is on but this server's address is unknown: set the public URL in the plugin settings");
+                return null;
+            }
+
+            publicUrl = $"{request.Scheme}://{request.Host}{request.PathBase}";
+        }
+
+        if (string.IsNullOrEmpty(cfg.ProxySecret))
+        {
+            cfg.ProxySecret = ProxyToken.NewSecret();
+            Plugin.Instance?.SaveConfiguration();
+        }
+
+        return new ProxyRoute(publicUrl, ProxyToken.Create(cfg.ProxySecret, DateTimeOffset.UtcNow.AddDays(14)));
     }
 
     /// <summary>

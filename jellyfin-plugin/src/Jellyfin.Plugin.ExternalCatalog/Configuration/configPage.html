@@ -31,7 +31,9 @@
                     ['CacheVersion', 'Cache version (increase to flush the 3h channel cache)', 'number']]],
                 ['Playback', [
                     ['OutroPercent', 'Estimated credits: final % of the runtime (0 = off)', 'number'],
-                    ['OutroMinSeconds', 'Estimated credits: minimum seconds', 'number']]],
+                    ['OutroMinSeconds', 'Estimated credits: minimum seconds', 'number'],
+                    ['ProxyStreams', 'Pass the stream through this server without ffmpeg (experimental; the player picks quality, audio and subtitles)', 'bool'],
+                    ['PublicUrl', 'Address clients use to reach this Jellyfin (optional; e.g. https://jellyfin.example:8920)', 'text']]],
                 ['Catalog sync (Scheduled tasks: "Sync catalog" / "Update catalog")', [
                     ['SyncFullFolders', 'Folders walked by the full sync (titles, comma separated)', 'text'],
                     ['SyncRecentFolders', 'Folders refreshed by the periodic update (titles, comma separated)', 'text'],
@@ -96,7 +98,9 @@
                     html += '<fieldset class="verticalSection"><legend><h3>' + sec[0] + '</h3></legend>';
                     sec[1].forEach(function (f) {
                         html += '<div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="' + f[0] + '">' + f[1] + '</label>';
-                        html += (f[2] === 'lines' || f[2] === 'headers')
+                        html += f[2] === 'bool'
+                            ? '<input id="' + f[0] + '" data-cfg="' + f[0] + '" data-type="bool" type="checkbox" />'
+                            : (f[2] === 'lines' || f[2] === 'headers')
                             ? '<textarea id="' + f[0] + '" data-cfg="' + f[0] + '" data-type="' + f[2] + '" rows="3" style="width:100%"></textarea>'
                             : '<input id="' + f[0] + '" data-cfg="' + f[0] + '" data-type="' + f[2] + '" type="' + (f[2] === 'number' ? 'number' : 'text') + '" style="width:100%" />';
                         html += '</div>';
@@ -109,7 +113,8 @@
             function load(cfg) {
                 schema.forEach(function (sec) { sec[1].forEach(function (f) {
                     var v = get(cfg, f[0]), e = el(f[0]);
-                    if (f[2] === 'lines') { e.value = (v || []).join('\n'); }
+                    if (f[2] === 'bool') { e.checked = !!v; }
+                    else if (f[2] === 'lines') { e.value = (v || []).join('\n'); }
                     else if (f[2] === 'headers') { e.value = (v || []).map(function (h) { return h.Name + ': ' + h.Value; }).join('\n'); }
                     else { e.value = v == null ? '' : v; }
                 }); });
@@ -118,7 +123,8 @@
             function collect(cfg) {
                 schema.forEach(function (sec) { sec[1].forEach(function (f) {
                     var e = el(f[0]), v = e.value;
-                    if (f[2] === 'lines') { v = v.split('\n').map(function (s) { return s.trim(); }).filter(Boolean); }
+                    if (f[2] === 'bool') { v = e.checked; }
+                    else if (f[2] === 'lines') { v = v.split('\n').map(function (s) { return s.trim(); }).filter(Boolean); }
                     else if (f[2] === 'headers') {
                         v = v.split('\n').map(function (s) { return s.trim(); }).filter(Boolean).map(function (line) {
                             var i = line.indexOf(':');

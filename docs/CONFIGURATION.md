@@ -96,6 +96,23 @@ playlist with only what you want, and hands the subtitles over as plain files.
 | `stream_audio_languages` | `ita,eng` | Audio languages to keep, preferred first (the first one is the default audio) |
 | `stream_subtitle_languages` | `ita,eng` | Subtitle languages offered in the player |
 | `stream_max_height` | `0` | Highest video height (e.g. `720`, `480`); `0` = best available |
+| `stream_prefetch` | `4` | Segments the pass-through proxy downloads ahead of the player (`0` = off) |
 
 Jellyfin still picks the audio and subtitles from your own profile preferences when they match; you can change
 them from the player menu while watching. If a playlist cannot be read, the service falls back to the host's own one.
+
+## Pass-through streaming (no ffmpeg on the server)
+
+By default Jellyfin opens the stream with ffmpeg, copies it into another container and sends it to the player.
+With the plugin option **"Pass the stream through this server without ffmpeg"** (off by default) the player
+instead gets an address on your Jellyfin server (`/ExternalCatalog/hls/<signed key>/proxy`). The plugin hands every
+request to the catalog service, which fetches playlists, keys and segments from the provider and returns them
+untouched (the playlists only get their addresses pointed back at the proxy). Nothing is decoded or re-encoded,
+the provider always sees the server's own address, and the player chooses quality, audio and subtitles itself.
+
+- Needs no new open port: clients keep using the Jellyfin address they already use.
+- **Public URL** (plugin setting, optional): the address clients use to reach Jellyfin. Empty = taken from the request.
+  Jellyfin remembers a title's sources for a while, so set it if you reach the server from both home and outside.
+- The service downloads the next segments ahead of the player (`stream_prefetch`, default 4) and keeps them in memory
+  for a few minutes (up to ~96 MB).
+- Whether the player opens the address directly depends on its device profile; if it does not, switch the option off.

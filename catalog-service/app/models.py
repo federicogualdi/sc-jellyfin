@@ -60,6 +60,7 @@ class StreamInfo(BaseModel):
     height: Optional[int] = None
     bitrate: Optional[int] = None  # bits per second
     video_index: Optional[int] = None  # stream number of the video inside the playlist we serve
+    source_url: Optional[str] = None  # the provider's own master playlist (for the pass-through proxy)
     audio_tracks: list[AudioTrack] = []
     subtitle_tracks: list[SubtitleTrack] = []
 

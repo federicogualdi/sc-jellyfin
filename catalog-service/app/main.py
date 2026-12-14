@@ -104,6 +104,14 @@ async def hls_master(u: str):
     return Response(await provider.hls_master(u), media_type="application/vnd.apple.mpegurl")
 
 
+@app.get("/api/v1/hls/proxy")
+async def hls_proxy(u: str, master: bool = False):
+    """Pass-through for a stream: playlists come back rewritten to this endpoint, everything else untouched."""
+    from fastapi.responses import Response
+    body, content_type = await provider.hls_proxy(u, master)
+    return Response(body, media_type=content_type)
+
+
 @app.get("/api/v1/hls/subtitle.vtt")
 async def hls_subtitle(u: str):
     from fastapi.responses import Response

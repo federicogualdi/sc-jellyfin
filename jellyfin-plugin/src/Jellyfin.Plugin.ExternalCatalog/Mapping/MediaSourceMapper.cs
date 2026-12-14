@@ -9,6 +9,9 @@ using System.Text;
 
 namespace Jellyfin.Plugin.ExternalCatalog.Mapping;
 
+/// <summary>Where the pass-through proxy lives: this server's public address and the key signing the links.</summary>
+public sealed record ProxyRoute(string PublicUrl, string Token);
+
 /// <summary>Pure mapper: resolved streams -> Jellyfin <see cref="MediaSourceInfo"/> (remote HTTP).</summary>
 public static class MediaSourceMapper
 {
@@ -16,7 +19,8 @@ public static class MediaSourceMapper
         string itemId,
         IReadOnlyList<ExternalStream> streams,
         string baseUrl,
-        IEnumerable<HeaderEntry> streamHeaders)
+        IEnumerable<HeaderEntry> streamHeaders,
+        ProxyRoute? proxy = null)
     {
         var headers = streamHeaders
             .Where(h => !string.IsNullOrWhiteSpace(h.Name))
@@ -33,6 +37,14 @@ public static class MediaSourceMapper
                 continue;
             }
 
+            var proxied = proxy is not null && !string.IsNullOrWhiteSpace(s.SourceUrl);
+            if (proxied)
+            {
+                // The player opens this address by itself; the proxy hands over the provider's playlists untouched.
+                url = proxy!.PublicUrl.TrimEnd('/') + "/ExternalCatalog/hls/" + proxy.Token + "/proxy?master=true&u="
+                    + Uri.EscapeDataString(s.SourceUrl!);
+            }
+
             var source = new MediaSourceInfo
             {
                 Id = StableSourceId(itemId, i),
@@ -40,14 +52,14 @@ public static class MediaSourceMapper
                 Path = url,
                 Protocol = MediaProtocol.Http,
                 IsRemote = true,
-                Container = s.Container ?? GuessContainer(url),
+                Container = proxied ? "m3u8" : s.Container ?? GuessContainer(url),
                 // Without a runtime Jellyfin cannot seek and marks every playback as "fully played".
                 RunTimeTicks = s.DurationSeconds is > 0 ? (long)(s.DurationSeconds.Value * TimeSpan.TicksPerSecond) : null,
                 SupportsDirectPlay = true,
                 SupportsDirectStream = true,
                 SupportsTranscoding = true,
                 Type = MediaSourceType.Default,
-                RequiredHttpHeaders = new Dictionary<string, string>(headers)
+                RequiredHttpHeaders = proxied ? new Dictionary<string, string>() : new Dictionary<string, string>(headers)
             };
             DeclareStreams(source, s, baseUrl);
             result.Add(source);

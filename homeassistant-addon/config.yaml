@@ -1,5 +1,5 @@
 name: "Catalog service"
-version: "1.0.12"
+version: "1.0.13"
 slug: catalog-service
 url: "https://github.com/federicogualdi/sc-jellyfin"
 image: "ghcr.io/federicogualdi/{arch}-catalog-service"
@@ -23,6 +23,7 @@ options:
   stream_audio_languages: "ita,eng"
   stream_subtitle_languages: "ita,eng"
   stream_max_height: 0
+  stream_prefetch: 4
   api_key: ""
   page_size: 50
   connect_timeout: 3
@@ -42,6 +43,7 @@ schema:
   stream_audio_languages: str?
   stream_subtitle_languages: str?
   stream_max_height: int(0,4320)?
+  stream_prefetch: int(0,20)?
   api_key: password?
   page_size: int(1,200)
   connect_timeout: float(1,30)

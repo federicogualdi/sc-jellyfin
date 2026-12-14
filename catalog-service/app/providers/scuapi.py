@@ -3,6 +3,7 @@ import asyncio
 import datetime
 import re
 import time
+from collections import OrderedDict
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -22,6 +23,10 @@ _MAX_PARALLEL = 2  # simultaneous requests towards the site
 _DURATION_MARGIN = 5.0  # seconds trimmed from the reported runtime
 _EPISODE_ID = re.compile(r"^(?P<slug>.+):s(?P<season>\d+)e(?P<episode>\d+)$")
 _SEASON_ID = re.compile(r"^(?P<slug>.+):s(?P<season>\d+)$")
+_PROXY_CACHE_BYTES = 96 * 1024 * 1024   # segments kept in memory by the pass-through proxy
+_PROXY_CACHE_SECONDS = 300.0
+_PROXY_MAX_ORDER = 6000                 # remembered "segment -> next segments" entries
+_PROXY_MAX_HOSTS = 64
 
 
 def _year(value: Any):
@@ -69,6 +74,14 @@ def _fetch_text(url: str) -> str:
     return r.text
 
 
+def _fetch_bytes(url: str):
+    import requests
+    r = requests.get(url, headers={"user-agent": "Mozilla/5.0"}, timeout=20)
+    if r.status_code != 200:
+        raise UpstreamError(f"stream resource unavailable ({r.status_code})")
+    return r.content, r.headers.get("content-type", "application/octet-stream")
+
+
 class ScuapiProvider(Provider):
     """Maps StreamingCommunity search/load data to the service's neutral models."""
 
@@ -81,6 +94,12 @@ class ScuapiProvider(Provider):
         self._vixsrc_candidates = [d for d in (self.vixsrc_domain, *(
             x.replace("https://", "").replace("http://", "").rstrip("/") for x in cfg.vixsrc_fallback_domains)) if d]
         domains.validator = self._looks_like_site
+        # pass-through proxy: hosts seen inside playlists of an allowed host, a small memory cache and read-ahead
+        self._learned_hosts: set = set()
+        self._blobs: "OrderedDict[str, tuple]" = OrderedDict()   # url -> (body, content type, stored at)
+        self._blob_bytes = 0
+        self._inflight: dict = {}
+        self._next: dict = {}
 
     @staticmethod
     async def _looks_like_site(base: str) -> bool:
@@ -363,7 +382,7 @@ class ScuapiProvider(Provider):
             duration = max(duration - _DURATION_MARGIN, 1.0)
         declared = {k: info[k] for k in ("video_codec", "video_profile", "video_level", "audio_codec",
                                          "audio_channels", "width", "height", "bitrate") if k in info}
-        extra = {}
+        extra = {"source_url": stream_url}
         slimmed = None
         if self.cfg.stream_simplify and info.get("_master"):
             slimmed = hls.slim(info["_master"], stream_url, self.cfg.stream_audio_languages,
@@ -371,8 +390,8 @@ class ScuapiProvider(Provider):
         if slimmed:
             # Jellyfin gets the small playlist (fast start) and a description whose stream numbers match it.
             declared.update({k: v for k, v in slimmed.variant.items()})
-            extra = {"video_index": slimmed.video_index, "audio_tracks": slimmed.audio,
-                     "subtitle_tracks": slimmed.subtitles}
+            extra.update({"video_index": slimmed.video_index, "audio_tracks": slimmed.audio,
+                          "subtitle_tracks": slimmed.subtitles})
             stream_url, ext = hls.master_path(stream_url), "m3u8"
         return StreamInfo(url=stream_url, quality="auto", duration=duration,
                           container=ext if ext in ("m3u8", "mpd") else "m3u8", **declared, **extra)
@@ -380,7 +399,7 @@ class ScuapiProvider(Provider):
     def _check_upstream(self, url: str) -> None:
         """Only the configured streaming hosts may be fetched on behalf of a caller."""
         host = (urlparse(url).hostname or "").lower()
-        if urlparse(url).scheme != "https" or host not in self._vixsrc_candidates:
+        if urlparse(url).scheme != "https" or (host not in self._vixsrc_candidates and host not in self._learned_hosts):
             raise NotFound("unknown stream host")
 
     async def hls_master(self, upstream_url: str) -> str:
@@ -389,6 +408,75 @@ class ScuapiProvider(Provider):
         slimmed = hls.slim(text, upstream_url, self.cfg.stream_audio_languages, self.cfg.stream_subtitle_languages,
                            self.cfg.stream_max_height)
         return slimmed.master if slimmed else text
+
+    # ---- pass-through proxy ----------------------------------------------------------------------------
+
+    def _blob_get(self, url: str):
+        hit = self._blobs.get(url)
+        if hit and time.monotonic() - hit[2] <= _PROXY_CACHE_SECONDS:
+            self._blobs.move_to_end(url)
+            return hit
+        if hit:
+            self._blob_bytes -= len(hit[0])
+            del self._blobs[url]
+        return None
+
+    def _blob_put(self, url: str, body: bytes, content_type: str) -> None:
+        old = self._blobs.pop(url, None)
+        if old:
+            self._blob_bytes -= len(old[0])
+        self._blobs[url] = (body, content_type, time.monotonic())
+        self._blob_bytes += len(body)
+        while self._blob_bytes > _PROXY_CACHE_BYTES and len(self._blobs) > 1:
+            _, (dropped, _, _) = self._blobs.popitem(last=False)
+            self._blob_bytes -= len(dropped)
+
+    async def _download(self, url: str):
+        try:
+            body, content_type = await asyncio.to_thread(_fetch_bytes, url)
+            self._blob_put(url, body, content_type)
+            return body, content_type, time.monotonic()
+        finally:
+            self._inflight.pop(url, None)
+
+    async def _resource(self, url: str):
+        hit = self._blob_get(url)
+        if hit:
+            return hit
+        task = self._inflight.get(url)
+        if task is None:
+            task = self._inflight[url] = asyncio.create_task(self._download(url))
+        return await asyncio.shield(task)
+
+    def _read_ahead(self, url: str) -> None:
+        for following in self._next.get(url, [])[:self.cfg.stream_prefetch]:
+            if self._blob_get(following) or following in self._inflight:
+                continue
+            task = self._inflight[following] = asyncio.create_task(self._download(following))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
+
+    def _remember_order(self, segments: list) -> None:
+        if len(self._next) > _PROXY_MAX_ORDER:
+            self._next.clear()
+        for position, segment in enumerate(segments):
+            self._next[segment] = segments[position + 1:position + 1 + self.cfg.stream_prefetch]
+
+    async def hls_proxy(self, url: str, master: bool = False):
+        self._check_upstream(url)
+        body, content_type, _ = await self._resource(url)
+        if not hls.is_playlist(body):
+            self._read_ahead(url)
+            return body, content_type
+        text = body.decode("utf-8", "replace")
+        if master and "#EXT-X-STREAM-INF" in text:
+            slimmed = hls.slim(text, url, self.cfg.stream_audio_languages, self.cfg.stream_subtitle_languages,
+                               self.cfg.stream_max_height, all_variants=True)
+            text = slimmed.master if slimmed else text
+        rewritten, segments, hosts = hls.rewrite(text, url)
+        if len(self._learned_hosts) < _PROXY_MAX_HOSTS:
+            self._learned_hosts |= {h for h in hosts if h}
+        self._remember_order(segments)
+        return rewritten.encode("utf-8"), "application/vnd.apple.mpegurl"
 
     async def hls_subtitle(self, playlist_url: str) -> str:
         self._check_upstream(playlist_url)

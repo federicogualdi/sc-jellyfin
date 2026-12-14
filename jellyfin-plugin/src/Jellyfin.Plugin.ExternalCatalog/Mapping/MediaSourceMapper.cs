@@ -10,7 +10,7 @@ using System.Text;
 namespace Jellyfin.Plugin.ExternalCatalog.Mapping;
 
 /// <summary>Where the pass-through proxy lives: this server's public address and the key signing the links.</summary>
-public sealed record ProxyRoute(string PublicUrl, string Token);
+public sealed record ProxyRoute(string PublicUrl, string Token, string Container = "mp4");
 
 /// <summary>Pure mapper: resolved streams -> Jellyfin <see cref="MediaSourceInfo"/> (remote HTTP).</summary>
 public static class MediaSourceMapper
@@ -41,7 +41,7 @@ public static class MediaSourceMapper
             if (proxied)
             {
                 // The player opens this address by itself; the proxy hands over the provider's playlists untouched.
-                url = proxy!.PublicUrl.TrimEnd('/') + "/ExternalCatalog/hls/" + proxy.Token + "/proxy?master=true&u="
+                url = proxy!.PublicUrl.TrimEnd('/') + "/ExternalCatalog/hls/" + proxy.Token + "/master.m3u8?u="
                     + Uri.EscapeDataString(s.SourceUrl!);
             }
 
@@ -52,7 +52,7 @@ public static class MediaSourceMapper
                 Path = url,
                 Protocol = MediaProtocol.Http,
                 IsRemote = true,
-                Container = proxied ? "m3u8" : s.Container ?? GuessContainer(url),
+                Container = proxied ? proxy!.Container : s.Container ?? GuessContainer(url),
                 // Without a runtime Jellyfin cannot seek and marks every playback as "fully played".
                 RunTimeTicks = s.DurationSeconds is > 0 ? (long)(s.DurationSeconds.Value * TimeSpan.TicksPerSecond) : null,
                 SupportsDirectPlay = true,

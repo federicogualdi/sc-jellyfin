@@ -242,7 +242,8 @@ public class ExternalCatalogChannel : IChannel, IRequiresMediaInfoCallback
             Plugin.Instance?.SaveConfiguration();
         }
 
-        return new ProxyRoute(publicUrl, ProxyToken.Create(cfg.ProxySecret, DateTimeOffset.UtcNow.AddDays(14)));
+        return new ProxyRoute(publicUrl, ProxyToken.Create(cfg.ProxySecret, DateTimeOffset.UtcNow.AddDays(14)),
+            string.IsNullOrWhiteSpace(cfg.ProxyContainer) ? "mp4" : cfg.ProxyContainer.Trim());
     }
 
     /// <summary>

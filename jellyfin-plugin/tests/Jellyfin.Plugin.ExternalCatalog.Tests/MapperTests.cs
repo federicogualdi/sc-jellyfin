@@ -148,9 +148,13 @@ public class ParserAndMapperTests
         var headers = new[] { new HeaderEntry { Name = "Referer", Value = "https://h.tld/" } };
         var source = MediaSourceMapper.ToMediaSources("m:1", streams, "http://svc:8100", headers,
             new ProxyRoute("https://jf.tld:8920/", "123-abc")).Single();
-        Assert.Equal("https://jf.tld:8920/ExternalCatalog/hls/123-abc/proxy?master=true&u="
+        var custom = MediaSourceMapper.ToMediaSources("m:1", streams, "http://svc:8100", headers,
+            new ProxyRoute("https://jf.tld", "1-a", "mkv")).Single();
+        Assert.Equal("mkv", custom.Container);
+        Assert.Equal("https://jf.tld:8920/ExternalCatalog/hls/123-abc/master.m3u8?u="
             + Uri.EscapeDataString("https://p.tld/playlist/1?token=a&expires=2"), source.Path);
-        Assert.Equal("m3u8", source.Container);
+        Assert.DoesNotContain("&", source.Path);  // Jellyfin turns '&' into '&amp;' when it passes the address to ffmpeg
+        Assert.Equal("mp4", source.Container);
         Assert.Empty(source.RequiredHttpHeaders);
         Assert.True(source.SupportsDirectPlay);
     }

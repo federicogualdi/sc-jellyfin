@@ -30,8 +30,18 @@ public class HlsProxyController : ControllerBase
         _logger = logger;
     }
 
+    /// <summary>First playlist of a stream (its own file name tells players it is HLS). One query parameter only:
+    /// Jellyfin rewrites '&amp;' when it hands the address to ffmpeg.</summary>
+    [HttpGet("master.m3u8")]
+    public Task<IActionResult> Master(string token, [FromQuery] string u, CancellationToken cancellationToken) =>
+        Forward(token, u, true, cancellationToken);
+
+    /// <summary>Everything else inside the stream: playlists, keys, segments.</summary>
     [HttpGet("proxy")]
-    public async Task<IActionResult> Proxy(string token, [FromQuery] string u, [FromQuery] bool master, CancellationToken cancellationToken)
+    public Task<IActionResult> Proxy(string token, [FromQuery] string u, CancellationToken cancellationToken) =>
+        Forward(token, u, false, cancellationToken);
+
+    private async Task<IActionResult> Forward(string token, string u, bool master, CancellationToken cancellationToken)
     {
         var cfg = _config.Current;
         if (!cfg.ProxyStreams || !ProxyToken.IsValid(cfg.ProxySecret, token, DateTimeOffset.UtcNow) || string.IsNullOrWhiteSpace(u))

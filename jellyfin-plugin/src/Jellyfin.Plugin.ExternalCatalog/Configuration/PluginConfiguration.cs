@@ -45,6 +45,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool ProxyStreams { get; set; }
 
+    /// <summary>
+    /// Container declared for proxied streams. Players only open directly what their device profile lists
+    /// (mp4, mkv, ts...), whatever the address ends with; the player recognises HLS by the address itself.
+    /// </summary>
+    public string ProxyContainer { get; set; } = "mp4";
+
     /// <summary>Address clients use to reach this Jellyfin (e.g. https://jellyfin.example:8920). Empty = taken from the request.</summary>
     public string PublicUrl { get; set; } = string.Empty;
 
